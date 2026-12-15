@@ -57,15 +57,20 @@ async function goalContext(goal: Task): Promise<GoalPlanContext> {
   };
 }
 
+/** A goal that passed the checks, with what the AI call needs. */
+export interface PreparedGoalPlan {
+  goalId: number;
+  ctx: GoalPlanContext;
+  apiKey: string;
+  model: string;
+}
+
 /**
- * Asks the configured OpenAI model to break a goal into building-blocks. The
- * same checks the form runs (saved, type goal) are repeated here, because the
- * endpoint can be called directly.
+ * The checks the form runs (saved, type goal, key set), repeated here because
+ * the endpoint can be called directly. Done before the answer starts, so a
+ * request the user can fix is still a plain 400.
  */
-export async function suggestGoalPlan(
-  goalId: number,
-  options: GoalPlanOptions = { how: false, whoWhere: false },
-): Promise<GoalPlanSuggestion> {
+export async function prepareGoalPlan(goalId: number): Promise<PreparedGoalPlan> {
   const goal = await storage.getTaskById(goalId);
   if (!goal || goal.deletedAt) throw new GoalPlanRequestError('Task not found');
   if (goal.type !== TASK_TYPE.GOAL) {
@@ -77,29 +82,44 @@ export async function suggestGoalPlan(
       'No OpenAI API key is set. Add one on the Admin page (AI assistant).',
     );
   }
+  return { goalId, ctx: await goalContext(goal), apiKey: config.apiKey, model: config.model };
+}
 
-  const ctx = await goalContext(goal);
+/**
+ * Asks the configured OpenAI model to break a prepared goal into
+ * building-blocks. `signal` stops the call (and its cost) when the person
+ * goes away before it ends.
+ */
+export async function runGoalPlan(
+  prepared: PreparedGoalPlan,
+  options: GoalPlanOptions = { how: false, whoWhere: false },
+  signal?: AbortSignal,
+): Promise<GoalPlanSuggestion> {
+  const { goalId, ctx, model } = prepared;
   // One Responses API call: structured output pins the JSON shape, and "who
   // and where" adds the web search tool so contact details are current and
   // come with the page they were read from.
   const client = new OpenAI({
-    apiKey: config.apiKey,
+    apiKey: prepared.apiKey,
     timeout: options.whoWhere ? TIMEOUT_WITH_SEARCH_MS : TIMEOUT_MS,
     maxRetries: 1,
   });
   const started = Date.now();
-  const response = await client.responses.parse({
-    model: config.model,
-    instructions: buildGoalPlanInstructions(options),
-    input: buildGoalPlanUserPrompt(ctx),
-    text: { format: zodTextFormat(goalPlanSuggestionSchema, 'goal_plan') },
-    ...(options.whoWhere ? { tools: [{ type: 'web_search' as const }] } : {}),
-  });
+  const response = await client.responses.parse(
+    {
+      model,
+      instructions: buildGoalPlanInstructions(options),
+      input: buildGoalPlanUserPrompt(ctx),
+      text: { format: zodTextFormat(goalPlanSuggestionSchema, 'goal_plan') },
+      ...(options.whoWhere ? { tools: [{ type: 'web_search' as const }] } : {}),
+    },
+    { signal },
+  );
   const raw = response.output_parsed;
   if (!raw) throw new Error('The model returned no plan');
   logger.info('goal-plan suggestion', {
     goalId,
-    model: config.model,
+    model,
     how: options.how,
     whoWhere: options.whoWhere,
     ms: Date.now() - started,

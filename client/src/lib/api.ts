@@ -60,21 +60,68 @@ export async function apiRequest<T = void>(
     throw error;
   }
 
-  if (!res.ok) {
-    const errorBody = await readErrorBody(res);
-    // This browser is not (or no longer) admitted: the access gate in App
-    // shows the access-code screen.
-    if (res.status === 401 && errorBody === ACCESS_REQUIRED) {
-      window.dispatchEvent(new Event(ACCESS_REQUIRED_EVENT));
-    }
-    throw new ApiError(res.status, res.statusText, errorBody);
-  }
+  if (!res.ok) throw await failure(res);
 
   if (res.status === 204 || res.headers.get('content-length') === '0') {
     return undefined as T;
   }
 
   return (await res.json()) as T;
+}
+
+/** The error for a failed response; tells the access gate when this browser needs a code. */
+async function failure(res: Response): Promise<ApiError> {
+  const errorBody = await readErrorBody(res);
+  // This browser is not (or no longer) admitted: the access gate in App
+  // shows the access-code screen.
+  if (res.status === 401 && errorBody === ACCESS_REQUIRED) {
+    window.dispatchEvent(new Event(ACCESS_REQUIRED_EVENT));
+  }
+  return new ApiError(res.status, res.statusText, errorBody);
+}
+
+/**
+ * POSTs JSON and reads a `text/event-stream` answer, passing each complete
+ * chunk of text to `onText` as it arrives. A failed status is thrown as
+ * `apiRequest` throws it; `signal` cancels the request.
+ */
+export async function apiPostStream(
+  url: string,
+  body: unknown,
+  onText: (text: string) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify(body),
+      credentials: 'include',
+      signal,
+    });
+  } catch (error) {
+    if (error instanceof TypeError && error.message.includes('fetch')) {
+      throw new Error(
+        'Network error: Unable to connect to server. Please check if the server is running.',
+      );
+    }
+    throw error;
+  }
+  if (!res.ok) throw await failure(res);
+  if (!res.body) {
+    onText(await res.text());
+    return;
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    onText(decoder.decode(value, { stream: true }));
+  }
+  const tail = decoder.decode();
+  if (tail) onText(tail);
 }
 
 /**

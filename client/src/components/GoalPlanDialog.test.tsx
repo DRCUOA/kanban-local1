@@ -29,12 +29,16 @@ const suggestion: GoalPlanSuggestion = {
 };
 const suggestMutate = vi.fn();
 const applyMutate = vi.fn();
+const cancel = vi.fn();
+/** What the suggest hook reports; a test may set the AI as still working. */
+const suggestState = { isPending: false, elapsedMs: null as number | null };
 vi.mock('@/hooks/use-goal-plan', () => ({
   useSuggestGoalPlan: () => ({
     mutate: suggestMutate,
     reset: vi.fn(),
-    isPending: false,
+    cancel,
     isError: false,
+    ...suggestState,
   }),
   useApplyGoalPlan: () => ({ mutate: applyMutate, isPending: false }),
 }));
@@ -61,10 +65,27 @@ function renderPlanned() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  suggestState.isPending = false;
+  suggestState.elapsedMs = null;
 });
 afterEach(cleanup);
 
 describe('GoalPlanDialog', () => {
+  it('shows how long the AI has been working (GA-27)', () => {
+    suggestState.isPending = true;
+    suggestState.elapsedMs = 45_000;
+    render(<GoalPlanDialog goal={goal} open onOpenChange={onOpenChange} />);
+    expect(screen.getByTestId('goal-plan-elapsed').textContent).toBe('Still working: 45 s');
+  });
+
+  it('stops the request when the planner closes while the AI works', () => {
+    suggestState.isPending = true;
+    const { rerender } = render(<GoalPlanDialog goal={goal} open onOpenChange={onOpenChange} />);
+    expect(cancel).not.toHaveBeenCalled();
+    rerender(<GoalPlanDialog goal={goal} open={false} onOpenChange={onOpenChange} />);
+    expect(cancel).toHaveBeenCalled();
+  });
+
   it('asks before Close discards unsaved suggestions, and keeps them on "Keep them" (GA-18)', () => {
     renderPlanned();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });

@@ -108,8 +108,12 @@ export function GoalPlanDialog({
   };
 
   // Each opening starts clean: nothing is asked until "Plan this goal".
+  // Closing while the AI works stops the request (and its cost).
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      suggest.cancel();
+      return;
+    }
     setRows([]);
     setGoalDraft(null);
     setOptions({ how: false, whoWhere: false });
@@ -285,9 +289,16 @@ export function GoalPlanDialog({
           {suggest.isPending && (
             <div className="flex flex-col items-center gap-3 py-10 text-center text-sm text-muted-foreground">
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
-              {options.whoWhere
-                ? 'Searching the web for contacts and planning this goal. This can take a minute or two.'
-                : 'Asking the AI to plan this goal…'}
+              <span>
+                {options.whoWhere
+                  ? 'Searching the web for contacts and planning this goal. This can take a minute or two.'
+                  : 'Asking the AI to plan this goal…'}
+              </span>
+              {suggest.elapsedMs !== null && suggest.elapsedMs >= 1000 && (
+                <span className="text-xs tabular-nums" data-testid="goal-plan-elapsed">
+                  Still working: {Math.round(suggest.elapsedMs / 1000)} s
+                </span>
+              )}
             </div>
           )}
 

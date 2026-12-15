@@ -380,3 +380,44 @@ export const updateAiSettingsSchema = z.object({
   apiKey: z.string().trim().min(10).max(500).nullable().optional(),
 });
 export type UpdateAiSettings = z.infer<typeof updateAiSettingsSchema>;
+
+/**
+ * The plan request answers as a stream of server-sent events (GA-27).
+ * Cloudflare, in front of production, ends a request when the origin sends
+ * nothing for about 100 s, and a plan with web search can take longer, so the
+ * server sends `progress` at least this often until `result` or `error`.
+ */
+export const GOAL_PLAN_HEARTBEAT_MS = 10_000;
+
+export type GoalPlanStreamEvent =
+  | { event: 'progress'; data: { elapsedMs: number } }
+  | { event: 'result'; data: GoalPlanSuggestion }
+  | { event: 'error'; data: { error: string; status: number } };
+
+/** One event in server-sent-event framing. */
+export function formatSse(e: GoalPlanStreamEvent): string {
+  return `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`;
+}
+
+/**
+ * Splits buffered server-sent-event text into complete events; `rest` is the
+ * incomplete tail to keep for the next chunk. Comment lines and events this
+ * app does not send are skipped.
+ */
+export function parseSse(buffer: string): { events: GoalPlanStreamEvent[]; rest: string } {
+  const blocks = buffer.replace(/\r\n/g, '\n').split('\n\n');
+  const rest = blocks.pop() ?? '';
+  const events: GoalPlanStreamEvent[] = [];
+  for (const block of blocks) {
+    let name = 'message';
+    const data: string[] = [];
+    for (const line of block.split('\n')) {
+      if (line.startsWith('event:')) name = line.slice(6).trim();
+      else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+    }
+    if (data.length === 0 || !['progress', 'result', 'error'].includes(name)) continue;
+    const payload: unknown = JSON.parse(data.join('\n'));
+    events.push({ event: name, data: payload } as GoalPlanStreamEvent);
+  }
+  return { events, rest };
+}
