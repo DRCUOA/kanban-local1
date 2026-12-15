@@ -32,12 +32,17 @@ export async function assessTask(taskId: number): Promise<GoalAssessment> {
   });
   const raw = response.output_parsed;
   if (!raw) throw new Error('The model returned no verdict');
-  const assessment = normaliseGoalAssessment(raw);
+  const assessment = normaliseGoalAssessment(
+    raw,
+    // The goal it is already part of overlaps by nature, so it is not news.
+    ctx.openWork.map((t) => t.id).filter((id) => id !== ctx.partOf?.id),
+  );
   logger.info('goal assessment', {
     taskId,
     model,
     ms: Date.now() - started,
     verdict: assessment.verdict,
+    related: assessment.related.length,
   });
   return assessment;
 }

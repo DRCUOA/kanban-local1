@@ -3,11 +3,14 @@ import { Check, Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import { EFFORT_MAX, EFFORT_MIN } from '@shared/constants';
 import {
   contactsToMarkdown,
+  GOAL_PLAN_MAX_SUBTASKS,
+  noteToMarkdown,
   type ApplyGoalPlan,
   type GoalPlanContact,
   type GoalPlanOptions,
   type GoalPlanSuggestion,
 } from '@shared/goal-plan';
+import { GOAL_LINK, linkProblem } from '@shared/goal-links';
 import { blocksOfGoal } from '@shared/goal-view';
 import type { Task } from '@shared/schema';
 import {
@@ -34,6 +37,14 @@ import { useToast } from '@/hooks/use-toast';
 import { useTasks } from '@/hooks/use-tasks';
 import { useApplyGoalPlan, useSuggestGoalPlan } from '@/hooks/use-goal-plan';
 import { cn } from '@/lib/utils';
+import {
+  AdoptList,
+  BlockLinks,
+  isAccepted,
+  plannedLinks,
+  readLink,
+  type PlannedLink,
+} from '@/components/GoalPlanLinks';
 import { goalDescriptionWithWording, rowsToSave } from '@/lib/goal-plan-save';
 
 interface Row {
@@ -57,15 +68,25 @@ interface GoalDraft {
   applied: boolean;
 }
 
-const toRows = (plan: GoalPlanSuggestion): Row[] =>
-  plan.subtasks.map((s) => ({ ...s, selected: true }));
+/** Leaves out waiting for an existing block the data rules do not allow (another project's). */
+const toRows = (plan: GoalPlanSuggestion, tasks: Task[], goal: Task): Row[] =>
+  plan.subtasks.map((s) => ({
+    ...s,
+    dependsOn: s.dependsOn.filter((d) => {
+      const task = tasks.find((t) => `#${t.id}` === d);
+      return !task || linkProblem(GOAL_LINK.WAIT_FOR, task, goal) === null;
+    }),
+    selected: true,
+  }));
 
 /**
  * The AI's suggested building-blocks for a goal, all editable before anything
  * is stored: title, description, effort and what each waits for. Save one row,
  * the ticked rows, or all of them; each save is one transaction, and saved
- * rows become real building-blocks that later rows can still wait for. The
- * suggested goal wording is applied only if ticked.
+ * rows become real building-blocks that later rows can still wait for. Work
+ * already on the board is offered as links instead of new rows: ticked tasks
+ * to adopt go with either of the two main saves, and a row's own links go with
+ * the row. The suggested goal wording is applied only if ticked.
  */
 export function GoalPlanDialog({
   goal: openedGoal,
@@ -88,19 +109,29 @@ export function GoalPlanDialog({
   /** What waits for "Discard the plan?": closing, or planning again. */
   const [confirmDiscard, setConfirmDiscard] = useState<'close' | 'replan' | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
+  const [links, setLinks] = useState<PlannedLink[]>([]);
+  const [leftOut, setLeftOut] = useState(0);
   const [goalDraft, setGoalDraft] = useState<GoalDraft | null>(null);
 
   const [options, setOptions] = useState<GoalPlanOptions>({ how: false, whoWhere: false });
 
+  const clear = () => {
+    setRows([]);
+    setLinks([]);
+    setLeftOut(0);
+    setGoalDraft(null);
+  };
+
   const run = () => {
     setConfirmDiscard(null);
-    setRows([]);
-    setGoalDraft(null);
+    clear();
     suggest.mutate(
       { goalId: goal.id, options },
       {
         onSuccess: (plan) => {
-          setRows(toRows(plan));
+          setRows(toRows(plan, tasks, goal));
+          setLinks(plannedLinks(plan.links, tasks, goal));
+          setLeftOut(plan.leftOut);
           setGoalDraft({ ...plan.goal, apply: false, applied: false });
         },
       },
@@ -114,8 +145,7 @@ export function GoalPlanDialog({
       suggest.cancel();
       return;
     }
-    setRows([]);
-    setGoalDraft(null);
+    clear();
     setOptions({ how: false, whoWhere: false });
     suggest.reset();
   }, [open, openedGoal.id]);
@@ -123,6 +153,21 @@ export function GoalPlanDialog({
   const patch = (key: string, change: Partial<Row>) => {
     setRows((current) => current.map((r) => (r.key === key ? { ...r, ...change } : r)));
   };
+
+  const patchLink = (link: PlannedLink, change: Partial<PlannedLink>) => {
+    setLinks((current) =>
+      current.map((l) =>
+        l.taskId === link.taskId && l.kind === link.kind && l.block === link.block
+          ? { ...l, ...change }
+          : l,
+      ),
+    );
+  };
+  const adoptLinks = links.filter((l) => l.kind === GOAL_LINK.ADOPT);
+  /** Accepted, allowed and not saved yet. */
+  const isPending = (l: PlannedLink) => !l.saved && isAccepted(l, tasks, goal);
+  const toAdopt = adoptLinks.filter(isPending);
+  const linksOfRow = (key: string) => links.filter((l) => l.block === key);
 
   const label = (dep: string): string => {
     if (dep.startsWith('#')) {
@@ -136,10 +181,10 @@ export function GoalPlanDialog({
 
   /**
    * Saves `keys` (unsaved rows only) with every unsaved row they wait for, so
-   * no dependency is dropped (GA-20), plus the goal wording if ticked and not
-   * yet applied.
+   * no dependency is dropped (GA-20), each with its accepted links, plus the
+   * goal wording if ticked and not yet applied, and the tasks in `adopting`.
    */
-  const save = (keys: string[]) => {
+  const save = (keys: string[], adopting: PlannedLink[] = []) => {
     const { rows: chosen, added } = rowsToSave(rows, keys);
     const savedIdOf = new Map(
       rows.filter((r) => r.savedId !== undefined).map((r) => [r.key, r.savedId]),
@@ -157,24 +202,41 @@ export function GoalPlanDialog({
       subtasks: chosen.map((r) => ({
         key: r.key,
         title: r.title.trim(),
-        // Contacts found by web search travel in the description, as Markdown.
-        description: [r.description.trim(), contactsToMarkdown(r.contacts)]
+        // Contacts found by web search and related work travel in the
+        // description, as Markdown.
+        description: [
+          r.description.trim(),
+          contactsToMarkdown(r.contacts),
+          ...linksOfRow(r.key)
+            .filter((l) => l.kind === GOAL_LINK.NOTE && isPending(l))
+            .map((l) =>
+              noteToMarkdown(
+                { id: l.taskId, title: readLink(l, tasks, goal).task?.title ?? '' },
+                l.reason,
+              ),
+            ),
+        ]
           .filter(Boolean)
           .join('\n\n'),
         effort: r.effort,
         // A row saved earlier is a real task now, so the link goes to its id.
-        dependsOn: r.dependsOn.flatMap((d) => {
-          if (d.startsWith('#')) return [d];
-          const id = savedIdOf.get(d);
-          return [id !== undefined ? `#${id}` : d];
-        }),
+        dependsOn: [
+          ...r.dependsOn.map((d) => {
+            const id = d.startsWith('#') ? undefined : savedIdOf.get(d);
+            return id !== undefined ? `#${id}` : d;
+          }),
+          ...linksOfRow(r.key)
+            .filter((l) => l.kind === GOAL_LINK.WAIT_FOR && isPending(l))
+            .map((l) => `#${l.taskId}`),
+        ],
       })),
+      adopt: adopting.map((l) => ({ taskId: l.taskId, fromGoalId: l.fromGoalId })),
     };
     if (plan.subtasks.some((s) => s.title === '')) {
       toast({ description: 'Every sub-task being saved needs a title.', variant: 'destructive' });
       return;
     }
-    if (plan.subtasks.length === 0 && !plan.goal) {
+    if (plan.subtasks.length === 0 && plan.adopt.length === 0 && !plan.goal) {
       toast({ description: 'Nothing new to save.' });
       return;
     }
@@ -182,9 +244,17 @@ export function GoalPlanDialog({
     apply.mutate(
       { goalId: goal.id, plan },
       {
-        onSuccess: ({ created }) => {
+        onSuccess: ({ created, adopted }) => {
           setRows((current) =>
             current.map((r) => (created[r.key] ? { ...r, savedId: created[r.key] } : r)),
+          );
+          setLinks((current) =>
+            current.map((l) =>
+              (l.kind === GOAL_LINK.ADOPT && adopted.includes(l.taskId)) ||
+              (l.block !== null && created[l.block] !== undefined)
+                ? { ...l, saved: true }
+                : l,
+            ),
           );
           if (plan.goal) {
             setGoalDraft((g) => (g ? { ...g, applied: true } : g));
@@ -192,7 +262,14 @@ export function GoalPlanDialog({
           }
           const n = Object.keys(created).length;
           toast({
-            title: n > 0 ? `Saved ${n} building-block${n === 1 ? '' : 's'}` : 'Goal updated',
+            title:
+              [
+                n > 0 && `Saved ${n} building-block${n === 1 ? '' : 's'}`,
+                adopted.length > 0 &&
+                  `Adopted ${adopted.length} task${adopted.length === 1 ? '' : 's'}`,
+              ]
+                .filter(Boolean)
+                .join('. ') || 'Goal updated',
             description:
               added.length > 0
                 ? `Also saved ${added.map(position).join(', ')}: ${added.length === 1 ? 'a step' : 'steps'} the ones you chose wait for.`
@@ -209,16 +286,21 @@ export function GoalPlanDialog({
   // Blocks that existed before this plan. Rows saved from it are offered by
   // their row number instead, so the same task never appears twice.
   const savedHere = new Set(rows.map((r) => r.savedId));
-  const existing = blocksOfGoal(tasks, goal.id).filter((t) => !savedHere.has(t.id));
+  const existing = blocksOfGoal(tasks, goal.id).filter(
+    (t) => !savedHere.has(t.id) && linkProblem(GOAL_LINK.WAIT_FOR, t, goal) === null,
+  );
   const unsaved = rows.filter((r) => r.savedId === undefined);
   const selectedKeys = unsaved.filter((r) => r.selected).map((r) => r.key);
+  const selectedCount = selectedKeys.length + toAdopt.length;
+  // What closing or planning again would lose (GA-18).
+  const unsavedCount = unsaved.length + toAdopt.length;
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
         // Closing with unsaved suggestions asks first (GA-18).
-        if (!next && unsaved.length > 0) {
+        if (!next && unsavedCount > 0) {
           setConfirmDiscard('close');
           return;
         }
@@ -251,7 +333,7 @@ export function GoalPlanDialog({
                   setOptions((o) => ({ ...o, how }));
                 }}
                 title="Help me on the how"
-                detail="Plain explanations and a direct, step-by-step breakdown (boil the water, get a cup from the cupboard…)."
+                detail="Writes plain, numbered steps inside each building-block (boil the water, get a cup from the cupboard…). It does not add more blocks."
                 testId="goal-plan-option-how"
               />
               <OptionBox
@@ -268,7 +350,7 @@ export function GoalPlanDialog({
             <Button
               type="button"
               onClick={() => {
-                if (unsaved.length > 0) setConfirmDiscard('replan');
+                if (unsavedCount > 0) setConfirmDiscard('replan');
                 else run();
               }}
               disabled={suggest.isPending || apply.isPending}
@@ -277,12 +359,12 @@ export function GoalPlanDialog({
             >
               {suggest.isPending ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : rows.length > 0 ? (
+              ) : goalDraft ? (
                 <RefreshCw className="mr-2 h-4 w-4" />
               ) : (
                 <Sparkles className="mr-2 h-4 w-4" />
               )}
-              {suggest.isPending ? 'Planning…' : rows.length > 0 ? 'Plan again' : 'Plan this goal'}
+              {suggest.isPending ? 'Planning…' : goalDraft ? 'Plan again' : 'Plan this goal'}
             </Button>
           </section>
 
@@ -345,6 +427,21 @@ export function GoalPlanDialog({
                 </p>
               )}
             </section>
+          )}
+
+          <AdoptList links={adoptLinks} tasks={tasks} goal={goal} onChange={patchLink} />
+
+          {goalDraft && rows.length === 0 && (
+            <p className="text-sm text-muted-foreground" data-testid="goal-plan-no-rows">
+              The AI suggests no new building-blocks
+              {adoptLinks.length > 0 ? ': the work is already on the board.' : '.'}
+            </p>
+          )}
+          {leftOut > 0 && (
+            <p className="text-sm text-muted-foreground" data-testid="goal-plan-left-out">
+              The AI suggested {leftOut} more than the limit of {GOAL_PLAN_MAX_SUBTASKS}, left out
+              here. The goal may be better as two goals.
+            </p>
           )}
 
           {rows.length > 0 && (
@@ -420,6 +517,12 @@ export function GoalPlanDialog({
                         }}
                       />
                     )}
+                    <BlockLinks
+                      links={linksOfRow(row.key)}
+                      tasks={tasks}
+                      goal={goal}
+                      onChange={patchLink}
+                    />
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
                       <label className="flex items-center gap-1.5">
                         Effort
@@ -445,38 +548,42 @@ export function GoalPlanDialog({
                       {(earlier.length > 0 || existing.length > 0) && (
                         <div className="flex flex-wrap items-center gap-1">
                           <span className="text-muted-foreground">Waits for:</span>
-                          {[...existing.map((t) => `#${t.id}`), ...earlier.map((r) => r.key)].map(
-                            (dep) => {
-                              const on = row.dependsOn.includes(dep);
-                              const text = dep.startsWith('#')
-                                ? dep
-                                : String(rows.findIndex((r) => r.key === dep) + 1);
-                              return (
-                                <button
-                                  key={dep}
-                                  type="button"
-                                  disabled={saved}
-                                  aria-pressed={on}
-                                  title={label(dep)}
-                                  onClick={() => {
-                                    patch(row.key, {
-                                      dependsOn: on
-                                        ? row.dependsOn.filter((d) => d !== dep)
-                                        : [...row.dependsOn, dep],
-                                    });
-                                  }}
-                                  className={cn(
-                                    'min-w-7 rounded-full border px-2 py-0.5',
-                                    on
-                                      ? 'border-primary bg-primary/15 font-semibold'
-                                      : 'text-muted-foreground',
-                                  )}
-                                >
-                                  {text}
-                                </button>
-                              );
-                            },
-                          )}
+                          {[
+                            // One the AI linked is in the list above, with its reason.
+                            ...existing
+                              .filter((t) => !linksOfRow(row.key).some((l) => l.taskId === t.id))
+                              .map((t) => `#${t.id}`),
+                            ...earlier.map((r) => r.key),
+                          ].map((dep) => {
+                            const on = row.dependsOn.includes(dep);
+                            const text = dep.startsWith('#')
+                              ? dep
+                              : String(rows.findIndex((r) => r.key === dep) + 1);
+                            return (
+                              <button
+                                key={dep}
+                                type="button"
+                                disabled={saved}
+                                aria-pressed={on}
+                                title={label(dep)}
+                                onClick={() => {
+                                  patch(row.key, {
+                                    dependsOn: on
+                                      ? row.dependsOn.filter((d) => d !== dep)
+                                      : [...row.dependsOn, dep],
+                                  });
+                                }}
+                                className={cn(
+                                  'min-w-7 rounded-full border px-2 py-0.5',
+                                  on
+                                    ? 'border-primary bg-primary/15 font-semibold'
+                                    : 'text-muted-foreground',
+                                )}
+                              >
+                                {text}
+                              </button>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -492,23 +599,29 @@ export function GoalPlanDialog({
           <Button
             type="button"
             variant="outline"
-            disabled={apply.isPending || selectedKeys.length === 0}
+            disabled={apply.isPending || selectedCount === 0}
             onClick={() => {
-              save(selectedKeys);
+              save(selectedKeys, toAdopt);
             }}
             data-testid="goal-plan-save-selected"
           >
-            Save ticked ({selectedKeys.length})
+            Save ticked ({selectedCount})
           </Button>
           <Button
             type="button"
-            disabled={apply.isPending || (unsaved.length === 0 && !goalDraft?.apply)}
+            disabled={
+              apply.isPending ||
+              (unsaved.length + toAdopt.length === 0 && (!goalDraft?.apply || goalDraft.applied))
+            }
             onClick={() => {
-              save(unsaved.map((r) => r.key));
+              save(
+                unsaved.map((r) => r.key),
+                toAdopt,
+              );
             }}
             data-testid="goal-plan-save-all"
           >
-            {apply.isPending ? 'Saving…' : `Save all (${unsaved.length})`}
+            {apply.isPending ? 'Saving…' : `Save all (${unsaved.length + toAdopt.length})`}
           </Button>
         </div>
       </DialogContent>
@@ -523,7 +636,7 @@ export function GoalPlanDialog({
           <AlertDialogHeader>
             <AlertDialogTitle>Discard the unsaved suggestions?</AlertDialogTitle>
             <AlertDialogDescription>
-              {unsaved.length} suggestion{unsaved.length === 1 ? ' is' : 's are'} not saved.{' '}
+              {unsavedCount} suggestion{unsavedCount === 1 ? ' is' : 's are'} not saved.{' '}
               {confirmDiscard === 'replan'
                 ? 'Planning again replaces them.'
                 : 'Closing loses them.'}

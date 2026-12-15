@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 import { RichTextEditor } from './RichTextEditor';
+import { OPEN_LAYERS } from '@/hooks/use-keyboard-shortcuts';
 
 vi.mock('@/hooks/use-toast', () => ({
   useToast: () => ({ toast: vi.fn() }),
@@ -41,6 +42,10 @@ describe('DescriptionPolishButton', () => {
     const { onChange } = renderEditor('<p>helo wrld</p>');
 
     fireEvent.click(screen.getByLabelText('Polish with AI'));
+    // The board leaves Escape to whatever this matches (use-keyboard-shortcuts).
+    expect((await screen.findByTestId('popover-polish-description')).matches(OPEN_LAYERS)).toBe(
+      true,
+    );
     fireEvent.click(await screen.findByRole('button', { name: 'Fix spelling' }));
 
     expect(apiPostMock).toHaveBeenCalledWith('/api/ai/polish', {

@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatSse, type GoalPlanSuggestion } from '@shared/goal-plan';
 import { streamGoalPlan } from './goal-plan-stream';
 
-const plan: GoalPlanSuggestion = { goal: { title: 'T', description: 'D' }, subtasks: [] };
+const plan: GoalPlanSuggestion = {
+  goal: { title: 'T', description: 'D' },
+  subtasks: [],
+  links: [],
+  leftOut: 0,
+};
 
 /** A streamed 200 whose body arrives in the given pieces. */
 function streamed(pieces: string[]): Response {

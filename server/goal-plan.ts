@@ -5,13 +5,14 @@ import {
   buildGoalPlanInstructions,
   buildGoalPlanUserPrompt,
   descriptionToPlainText,
-  goalPlanSuggestionSchema,
+  goalPlanReplySchema,
   normaliseGoalPlan,
   type GoalPlanContext,
   type GoalPlanOptions,
   type GoalPlanSuggestion,
 } from '@shared/goal-plan';
 import { TASK_TYPE } from '@shared/constants';
+import { allowedLinks } from '@shared/goal-links';
 import { isClosedTaskByStage } from '@shared/stage-state';
 import type { Task } from '@shared/schema';
 import { storage } from './storage';
@@ -34,6 +35,11 @@ async function goalContext(goal: Task): Promise<GoalPlanContext> {
     storage.getOwners(),
   ]);
   const project = goal.projectId ? await storage.getProjectById(goal.projectId) : undefined;
+  const goalOf = (t: Task) => {
+    const parent = tasks.find((g) => g.id === t.goalTaskId);
+    return parent ? { id: parent.id, title: parent.title } : null;
+  };
+  const stageName = (t: Task) => stages.find((s) => s.id === t.stageId)?.name.trim() ?? null;
   const blocks = tasks.filter(
     (t) => t.type === TASK_TYPE.BUILDING_BLOCK && t.goalTaskId === goal.id && !t.archived,
   );
@@ -43,7 +49,7 @@ async function goalContext(goal: Task): Promise<GoalPlanContext> {
     description: descriptionToPlainText(goal.description),
     priority: goal.priority,
     dueDate: goal.dueDate ? format(new Date(goal.dueDate), 'yyyy-MM-dd') : null,
-    stage: stages.find((s) => s.id === goal.stageId)?.name.trim() ?? null,
+    stage: stageName(goal),
     project: project?.name ?? null,
     owner: owners.find((o) => o.id === goal.ownerId)?.name ?? null,
     effort: goal.effort,
@@ -54,6 +60,26 @@ async function goalContext(goal: Task): Promise<GoalPlanContext> {
       done: isClosedTaskByStage(b, stages),
       dependsOn: edges.filter((e) => e.successorId === b.id).map((e) => e.predecessorId),
     })),
+    // Open work in the goal's project and with no project, and never another
+    // project's (GA-13). `getTasks` leaves out archived and binned tasks.
+    openWork: tasks
+      .filter(
+        (t) =>
+          t.id !== goal.id &&
+          t.goalTaskId !== goal.id &&
+          (t.projectId === null || t.projectId === goal.projectId) &&
+          !isClosedTaskByStage(t, stages),
+      )
+      .map((t) => ({
+        id: t.id,
+        title: t.title,
+        type: t.type,
+        goal: goalOf(t),
+        project: t.projectId === null ? null : (project?.name ?? null),
+        stage: stageName(t),
+        allowed: allowedLinks(t, goal),
+      })),
+    partOf: goalOf(goal),
   };
 }
 
@@ -127,7 +153,7 @@ export async function runGoalPlan(
       model,
       instructions: buildGoalPlanInstructions(options),
       input: buildGoalPlanUserPrompt(ctx),
-      text: { format: zodTextFormat(goalPlanSuggestionSchema, 'goal_plan') },
+      text: { format: zodTextFormat(goalPlanReplySchema, 'goal_plan') },
       ...(options.whoWhere ? { tools: [{ type: 'web_search' as const }] } : {}),
     },
     { signal },
@@ -141,10 +167,9 @@ export async function runGoalPlan(
     whoWhere: options.whoWhere,
     ms: Date.now() - started,
     subtasks: raw.subtasks.length,
+    links: raw.links.length,
+    openWork: ctx.openWork.length,
     contacts: raw.subtasks.reduce((n, st) => n + st.contacts.length, 0),
   });
-  return normaliseGoalPlan(
-    raw,
-    ctx.existingBlocks.map((b) => b.id),
-  );
+  return normaliseGoalPlan(raw, ctx);
 }
