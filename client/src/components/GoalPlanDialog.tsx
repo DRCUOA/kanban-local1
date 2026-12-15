@@ -229,7 +229,7 @@ export function GoalPlanDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg">
             <Sparkles className="h-4 w-4 text-primary" aria-hidden />
-            Make this a goal
+            Plan the building-blocks
           </DialogTitle>
           <DialogDescription className="text-xs">
             Choose how the AI should help, then plan “{goal.title}”. Edit anything, untick what you
@@ -340,7 +340,8 @@ export function GoalPlanDialog({
               />
               {goalDraft.apply && !goalDraft.applied && (
                 <p className="text-[10px] text-muted-foreground">
-                  Replaces the goal’s current title and description when you next save.
+                  Replaces the goal’s current title when you next save. Its current description
+                  stays below this one.
                 </p>
               )}
             </section>

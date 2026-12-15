@@ -122,13 +122,15 @@ export function useEditTaskForm({ task, open, onOpenChange }: UseEditTaskFormOpt
   };
 
   /**
-   * Takes fields the server changed outside this form (the planner's goal
-   * wording) as the new saved values, so the form shows them and a later
+   * Takes fields the server changed outside this form (the type Ask AI set, the
+   * planner's goal wording) as the new saved values, so the form shows them and a later
    * Save does not put the old ones back.
    */
-  // The planner opens only on a clean form, so the rest of the form is the
+  // Ask AI opens only on a clean form, so the rest of the form is the
   // saved task too and resetting to it loses nothing.
-  const takeSavedFields = (fields: Partial<Pick<InsertTask, 'title' | 'description'>>) => {
+  const takeSavedFields = (
+    fields: Partial<Pick<InsertTask, 'title' | 'description' | 'type' | 'goalTaskId'>>,
+  ) => {
     const changed = Object.fromEntries(
       Object.entries(fields).filter(([, value]) => value !== undefined),
     ) as Partial<InsertTask>;

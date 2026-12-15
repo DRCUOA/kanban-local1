@@ -66,14 +66,17 @@ export interface PreparedGoalPlan {
 }
 
 /**
- * The checks the form runs (saved, type goal, key set), repeated here because
- * the endpoint can be called directly. Done before the answer starts, so a
- * request the user can fix is still a plain 400.
+ * What both AI steps need from a saved task: that it exists, that a key is
+ * set, and its context. `mustBeGoal` is the planner's extra check; the
+ * assessment takes a task of any type (GA-1).
  */
-export async function prepareGoalPlan(goalId: number): Promise<PreparedGoalPlan> {
-  const goal = await storage.getTaskById(goalId);
-  if (!goal || goal.deletedAt) throw new GoalPlanRequestError('Task not found');
-  if (goal.type !== TASK_TYPE.GOAL) {
+export async function prepareTaskForAi(
+  taskId: number,
+  { mustBeGoal = false }: { mustBeGoal?: boolean } = {},
+): Promise<PreparedGoalPlan> {
+  const task = await storage.getTaskById(taskId);
+  if (!task || task.deletedAt) throw new GoalPlanRequestError('Task not found');
+  if (mustBeGoal && task.type !== TASK_TYPE.GOAL) {
     throw new GoalPlanRequestError('Set the task type to Goal and save before planning it');
   }
   const config = await getAiConfig();
@@ -82,7 +85,21 @@ export async function prepareGoalPlan(goalId: number): Promise<PreparedGoalPlan>
       'No OpenAI API key is set. Add one on the Admin page (AI assistant).',
     );
   }
-  return { goalId, ctx: await goalContext(goal), apiKey: config.apiKey, model: config.model };
+  return {
+    goalId: taskId,
+    ctx: await goalContext(task),
+    apiKey: config.apiKey,
+    model: config.model,
+  };
+}
+
+/**
+ * The checks the form runs (saved, type goal, key set), repeated here because
+ * the endpoint can be called directly. Done before the answer starts, so a
+ * request the user can fix is still a plain 400.
+ */
+export function prepareGoalPlan(goalId: number): Promise<PreparedGoalPlan> {
+  return prepareTaskForAi(goalId, { mustBeGoal: true });
 }
 
 /**

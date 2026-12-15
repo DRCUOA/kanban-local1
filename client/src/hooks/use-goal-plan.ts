@@ -8,6 +8,7 @@ import type {
   GoalPlanOptions,
   UpdateAiSettings,
 } from '@shared/goal-plan';
+import type { GoalAssessment } from '@shared/goal-assessment';
 import { apiGet, apiPost, apiRequest } from '@/lib/api';
 import { streamGoalPlan } from '@/lib/goal-plan-stream';
 
@@ -26,6 +27,14 @@ export function useUpdateAiSettings() {
     onSuccess: (data) => {
       queryClient.setQueryData([api.aiSettings.get.path], data);
     },
+  });
+}
+
+/** Asks the AI whether a saved task merits being a goal. Nothing is saved. */
+export function useAssessTask() {
+  return useMutation({
+    mutationFn: (taskId: number) =>
+      apiPost<GoalAssessment>(api.goalPlan.assess.path.replace(':id', String(taskId))),
   });
 }
 

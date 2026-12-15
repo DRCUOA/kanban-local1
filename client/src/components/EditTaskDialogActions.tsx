@@ -18,8 +18,8 @@ export interface EditTaskDialogActionsProps {
   onViewHistory?: () => void;
   /** Opens the share dialog for the task; omitted when no task is loaded. */
   onShare?: () => void;
-  /** "Make this a goal": the dialog validates (saved, type Goal) before anything is called. */
-  onMakeGoal?: () => void;
+  /** "Ask AI": the dialog offers to save unsaved edits before anything is called. */
+  onAskAi?: () => void;
   onDelete: () => void;
   onCancel: () => void;
   isSaving: boolean;
@@ -30,13 +30,13 @@ const menuItem =
 
 /**
  * The dialog footer is one row — More, Cancel, Save — so Save is always in
- * reach and the row never overflows a phone. The rarer task actions (goal
- * plan, history, share, delete) sit behind More; Delete still asks first.
+ * reach and the row never overflows a phone. The rarer task actions (Ask
+ * AI, history, share, delete) sit behind More; Delete still asks first.
  */
 export function EditTaskDialogActions({
   onViewHistory,
   onShare,
-  onMakeGoal,
+  onAskAi,
   onDelete,
   onCancel,
   isSaving,
@@ -64,15 +64,15 @@ export function EditTaskDialogActions({
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" side="top" className="w-64 p-1">
-          {onMakeGoal && (
+          {onAskAi && (
             <button
               type="button"
               className={`${menuItem} text-primary`}
-              onClick={run(onMakeGoal)}
-              data-testid="button-make-goal"
+              onClick={run(onAskAi)}
+              data-testid="button-ask-ai"
             >
               <Sparkles className="h-4 w-4" aria-hidden />
-              Make this a goal
+              Ask AI
             </button>
           )}
           {onViewHistory && (

@@ -54,6 +54,15 @@ describe('EditTaskDialogActions', () => {
     expect(onViewHistory).toHaveBeenCalledOnce();
   });
 
+  it('offers Ask AI in the More menu when onAskAi is provided', () => {
+    const onAskAi = vi.fn();
+    render(<EditTaskDialogActions {...defaults} onAskAi={onAskAi} />);
+
+    openMore();
+    fireEvent.click(screen.getByText('Ask AI'));
+    expect(onAskAi).toHaveBeenCalledOnce();
+  });
+
   it('does not render the History button when onViewHistory is omitted', () => {
     render(<EditTaskDialogActions {...defaults} />);
     openMore();
