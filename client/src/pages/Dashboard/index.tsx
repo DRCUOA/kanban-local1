@@ -1,8 +1,11 @@
 /* eslint-disable @typescript-eslint/no-unused-vars, @typescript-eslint/no-confusing-void-expression, @typescript-eslint/no-empty-function, @typescript-eslint/no-misused-promises -- R2 baseline: strict fixes deferred to follow-up tasks */
 import { useMemo, useState } from 'react';
 import { projectViewPath } from '@shared/constants';
+import { progressByGoal } from '@shared/goal-view';
 import { useTasks, useArchivedTasks } from '@/hooks/use-tasks';
 import { EditTaskDialog } from '@/components/EditTaskDialog';
+import { GoalDetailDialog } from '@/components/GoalDetailDialog';
+import { GoalProgressContext } from '@/components/goal-progress-context';
 import { ShareDialog } from '@/components/ShareDialog';
 import { TaskHistoryModal } from '@/components/TaskHistoryModal';
 import { TaskWarnings } from '@/components/TaskWarnings';
@@ -10,7 +13,7 @@ import { useKeyboardShortcuts } from '@/hooks/use-keyboard-shortcuts';
 import { useBoardLayout } from '@/hooks/use-board-layout';
 import { useProjectScope } from '@/hooks/use-project-scope';
 import { type Task } from '@shared/schema';
-import { ROUTES } from '@shared/constants';
+import { ROUTES, TASK_TYPE } from '@shared/constants';
 import { Loader2 } from 'lucide-react';
 import { useStages, useSubStages } from '@/hooks/use-stages';
 import { usePrintDaySheet } from '@/components/day-sheet/use-print-day-sheet';
@@ -19,7 +22,7 @@ import { NavDropSlotsProvider } from '@/components/nav-drop-slots';
 import { DashboardHeader } from './DashboardHeader';
 import { DashboardContent } from './DashboardContent';
 import { DashboardBottomNav } from './DashboardBottomNav';
-import { useFilteredTasks } from './use-filtered-tasks';
+import { parseTaskIdQuery, useFilteredTasks } from './use-filtered-tasks';
 import { BoardFilterBar } from './BoardFilterBar';
 import { InboxButton } from './InboxButton';
 import { describeActiveFilters } from './active-filters';
@@ -29,7 +32,9 @@ import {
   FILTER_NONE,
   boardColumnStages,
   boardFiltersActive,
+  foldBlocksIntoGoals,
   goalsOnOffer,
+  matchesBoardFilters,
 } from '@/lib/board-filters';
 import { useTaskImportExport } from './use-task-import-export';
 
@@ -48,6 +53,9 @@ export default function Dashboard(_props: DashboardProps) {
   // Only used by the search-by-ID path, so a slow/failed fetch never blocks the board.
   const { data: archivedTasks } = useArchivedTasks(scope);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+  // The goal whose plan is open, by id so the plan follows every edit.
+  const [openGoalId, setOpenGoalId] = useState<number | null>(null);
+  const [isGoalOpen, setIsGoalOpen] = useState(false);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -60,7 +68,12 @@ export default function Dashboard(_props: DashboardProps) {
   const [isShareBoardOpen, setIsShareBoardOpen] = useState(false);
   // Whether cards are ordered by owner (EPIC-06).
   const [sortByOwner, setSortByOwner] = useState(false);
-  const { filters: boardFilters, clear: clearFilters } = useBoardFilters();
+  const {
+    filters: boardFilters,
+    clear: clearFilters,
+    update: updateFilters,
+    setProjects,
+  } = useBoardFilters();
 
   const { data: stages = [] } = useStages();
   const { currentProject, projectById } = useProjectScope();
@@ -107,16 +120,29 @@ export default function Dashboard(_props: DashboardProps) {
     boardFilters,
   });
 
+  // A goal is one card until the Goal filter asks for it broken down. Looking a
+  // task up by its number shows that task, whatever it belongs to.
+  const boardTasks = useMemo(
+    () =>
+      parseTaskIdQuery(searchQuery) !== null
+        ? filteredTasks
+        : foldBlocksIntoGoals(filteredTasks, tasks ?? [], stages, boardFilters),
+    [filteredTasks, searchQuery, tasks, stages, boardFilters],
+  );
+  const goalProgress = useMemo(() => progressByGoal(allTasks ?? [], stages), [allTasks, stages]);
+  const openGoal = allTasks?.find((t) => t.id === openGoalId && t.type === TASK_TYPE.GOAL) ?? null;
+
   const columnStages = useMemo(() => boardColumnStages(sortedStages), [sortedStages]);
   // Finished tasks are live but behind Filing, so they are not counted.
   const showing = useMemo(
-    () => filteredTasks.filter((t) => columnStages.some((s) => s.id === t.stageId)).length,
-    [filteredTasks, columnStages],
+    () => boardTasks.filter((t) => columnStages.some((s) => s.id === t.stageId)).length,
+    [boardTasks, columnStages],
   );
   const { handleExport, handleImport } = useTaskImportExport({ tasks, stages });
 
-  // The day sheet prints exactly what the board is showing: the same filtered
-  // tasks, in the same columns, split by the same lanes.
+  // The day sheet prints what the board is filtered to, in the same columns and
+  // lanes, with every building-block on its own line: it is the list of work to
+  // do, and a goal's card alone would leave that work off the paper.
   const { data: subStages = [] } = useSubStages();
   const { printDaySheet, daySheetPortal } = usePrintDaySheet({
     tasks: filteredTasks,
@@ -135,12 +161,36 @@ export default function Dashboard(_props: DashboardProps) {
     onCancel: () => {
       setIsEditDialogOpen(false);
       setIsHistoryModalOpen(false);
+      setIsGoalOpen(false);
     },
   });
 
-  const handleTaskClick = (task: Task) => {
+  const handleEditTask = (task: Task) => {
     setSelectedTask(task);
     setIsEditDialogOpen(true);
+  };
+
+  // A goal's card stands for its whole plan, so it opens the plan. With the
+  // board already broken down to that goal, its card is one task among the
+  // others and opens the task form, as does a goal that has been archived.
+  const handleTaskClick = (task: Task) => {
+    const live = allTasks?.some((t) => t.id === task.id) ?? false;
+    if (task.type === TASK_TYPE.GOAL && live && !boardFilters.goals.includes(task.id)) {
+      setOpenGoalId(task.id);
+      setIsGoalOpen(true);
+    } else {
+      handleEditTask(task);
+    }
+  };
+
+  // Everything else that narrows the board gives way, or the goal's tasks
+  // could still be hidden after asking for them.
+  const showGoalOnBoard = (goal: Task) => {
+    if (!matchesBoardFilters(goal, { ...boardFilters, goals: [] })) setProjects([]);
+    updateFilters({ goals: [goal.id] });
+    setSearchQuery('');
+    setFocusMode(false);
+    setIsGoalOpen(false);
   };
 
   if (isLoading) {
@@ -244,17 +294,19 @@ export default function Dashboard(_props: DashboardProps) {
           )}
         </div>
 
-        <DashboardContent
-          filteredTasks={filteredTasks}
-          focusMode={focusMode}
-          viewMode={viewMode}
-          boardLayout={boardLayout}
-          sortByOwner={sortByOwner}
-          filtered={boardFiltersActive(boardFilters)}
-          onClearFilters={clearFilters}
-          searchQuery={searchQuery}
-          onTaskClick={handleTaskClick}
-        />
+        <GoalProgressContext.Provider value={goalProgress}>
+          <DashboardContent
+            filteredTasks={boardTasks}
+            focusMode={focusMode}
+            viewMode={viewMode}
+            boardLayout={boardLayout}
+            sortByOwner={sortByOwner}
+            filtered={boardFiltersActive(boardFilters)}
+            onClearFilters={clearFilters}
+            searchQuery={searchQuery}
+            onTaskClick={handleTaskClick}
+          />
+        </GoalProgressContext.Provider>
 
         {/* On a phone the nav also carries Goals and More. */}
         <DashboardBottomNav goalsHref={goalsHref} moreActions={moreActions} />
@@ -263,6 +315,20 @@ export default function Dashboard(_props: DashboardProps) {
           source={{ type: 'board', tasks, stages }}
           open={isShareBoardOpen}
           onOpenChange={setIsShareBoardOpen}
+        />
+
+        <GoalDetailDialog
+          goal={openGoal}
+          open={isGoalOpen}
+          tasks={allTasks ?? []}
+          onClose={() => {
+            setIsGoalOpen(false);
+          }}
+          onEditTask={handleEditTask}
+          onOpenGoal={(goal) => {
+            setOpenGoalId(goal.id);
+          }}
+          onShowOnBoard={showGoalOnBoard}
         />
 
         <EditTaskDialog
