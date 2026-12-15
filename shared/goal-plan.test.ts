@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { GOAL_LINK } from './goal-links';
 import {
+  GOAL_PLAN_MAX_SUBTASKS,
   buildGoalPlanInstructions,
   cleanContact,
   contactsToMarkdown,
@@ -13,7 +15,8 @@ import {
   normaliseGoalPlan,
   formatSse,
   parseSse,
-  type GoalPlanSuggestion,
+  noteToMarkdown,
+  type GoalPlanReply,
 } from './goal-plan';
 
 const sub = (key: string, dependsOn: string[] = [], over = {}) => ({
@@ -25,9 +28,15 @@ const sub = (key: string, dependsOn: string[] = [], over = {}) => ({
   contacts: [],
   ...over,
 });
-const plan = (subtasks: GoalPlanSuggestion['subtasks']): GoalPlanSuggestion => ({
+const plan = (subtasks: GoalPlanReply['subtasks']): GoalPlanReply => ({
   goal: { title: '  Build a shed  ', description: ' Done when it stands. ' },
   subtasks,
+  links: [],
+});
+
+const shown = (blocks: number[] = [], open: number[] = []) => ({
+  existingBlocks: blocks.map((id) => ({ id, title: `Block ${id}`, done: false, dependsOn: [] })),
+  openWork: open.map((id) => ({ id })),
 });
 
 describe('system prompt', () => {
@@ -53,7 +62,22 @@ describe('buildGoalPlanUserPrompt', () => {
       effort: 5,
       today: '2026-10-16',
       existingBlocks: [{ id: 12, title: 'Measure', done: true, dependsOn: [11] }],
+      openWork: [
+        {
+          id: 20,
+          title: 'Get consent',
+          type: 'building-block',
+          goal: { id: 3, title: 'Tidy up' },
+          project: 'Everyday',
+          stage: 'Doing',
+          allowed: [GOAL_LINK.ADOPT, GOAL_LINK.NOTE],
+        },
+      ],
+      partOf: null,
     });
+    expect(text).toContain(
+      '- #20 Get consent (building-block; in goal #3 Tidy up; project Everyday; Doing; can: adopt, note)',
+    );
     expect(text).toContain('Task ID: 9');
     expect(text).toContain('Context: At the garden');
     expect(text).toContain('Due date: 2026-11-18');
@@ -69,7 +93,7 @@ describe('normaliseGoalPlan', () => {
         sub('S2', ['S1', 'S3'], { effort: 0 }),
         sub('S3', ['S2', 'S3']),
       ]),
-      [5],
+      shown([5]),
     );
     expect(out.goal.title).toBe('Build a shed');
     expect(out.subtasks[0]).toMatchObject({ title: 'Measure', effort: 5, dependsOn: ['#5'] });
@@ -77,8 +101,73 @@ describe('normaliseGoalPlan', () => {
     expect(out.subtasks[2]?.dependsOn).toEqual(['S2']);
   });
   it('makes duplicate keys unique and drops empty titles', () => {
-    const out = normaliseGoalPlan(plan([sub('A'), sub('A'), sub('B', [], { title: ' ' })]), []);
+    const out = normaliseGoalPlan(
+      plan([sub('A'), sub('A'), sub('B', [], { title: ' ' })]),
+      shown(),
+    );
     expect(out.subtasks.map((s) => s.key)).toEqual(['A', 'S2']);
+  });
+});
+
+describe('normaliseGoalPlan: few blocks and existing work', () => {
+  const link = (taskId: number, kind: GoalPlanReply['links'][number]['kind'], block?: string) => ({
+    taskId,
+    kind,
+    block: block ?? null,
+    reason: ' r ',
+  });
+
+  it('accepts a plan with no new blocks (GA-8)', () => {
+    expect(normaliseGoalPlan(plan([]), shown()).subtasks).toEqual([]);
+  });
+
+  it('keeps the maximum and says how many it left out (GA-10)', () => {
+    const many = Array.from({ length: GOAL_PLAN_MAX_SUBTASKS + 2 }, (_, i) => sub(`S${i + 1}`));
+    const out = normaliseGoalPlan(plan(many), shown());
+    expect(out.subtasks).toHaveLength(7);
+    expect(out.leftOut).toBe(2);
+  });
+
+  it('drops a repeat of an existing block and points what waited for it at the block (GA-12)', () => {
+    const out = normaliseGoalPlan(
+      plan([sub('S1', [], { title: '1. block  5' }), sub('S2', ['S1'])]),
+      shown([5]),
+    );
+    expect(out.subtasks.map((s) => s.key)).toEqual(['S2']);
+    expect(out.subtasks[0]?.dependsOn).toEqual(['#5']);
+    expect(out.leftOut).toBe(0);
+  });
+
+  it('keeps links only to work the AI was shown and blocks it returned, once each', () => {
+    const out = normaliseGoalPlan(
+      {
+        ...plan([sub('S1')]),
+        links: [
+          link(20, GOAL_LINK.ADOPT, 'S1'),
+          link(20, GOAL_LINK.ADOPT),
+          link(21, GOAL_LINK.WAIT_FOR, 'S1'),
+          link(22, GOAL_LINK.NOTE, 'S9'),
+          link(99, GOAL_LINK.ADOPT),
+        ],
+      },
+      shown([], [20, 21, 22]),
+    );
+    expect(out.links).toEqual([
+      { taskId: 20, kind: 'adopt', block: null, reason: 'r' },
+      { taskId: 21, kind: 'wait-for', block: 'S1', reason: 'r' },
+    ]);
+  });
+
+  it('turns a dependency on other open work into a link instead of losing it', () => {
+    const out = normaliseGoalPlan(plan([sub('S1', ['#20'])]), shown([], [20]));
+    expect(out.subtasks[0]?.dependsOn).toEqual([]);
+    expect(out.links).toEqual([{ taskId: 20, kind: 'wait-for', block: 'S1', reason: '' }]);
+  });
+
+  it('writes a note as a line naming the task', () => {
+    expect(noteToMarkdown({ id: 4, title: 'Order timber' }, 'Same supplier.')).toBe(
+      '**Related work:** #4 Order timber. Same supplier.',
+    );
   });
 });
 
@@ -99,6 +188,8 @@ describe('applyGoalPlanSchema', () => {
       applyGoalPlanSchema.safeParse({ subtasks: [sub('S1', [], { effort: 6 })] }).success,
     ).toBe(false);
     expect(applyGoalPlanSchema.safeParse({ subtasks: [sub('S1')] }).success).toBe(true);
+    const eight = Array.from({ length: 8 }, (_, i) => sub(`S${i}`));
+    expect(applyGoalPlanSchema.safeParse({ subtasks: eight }).success).toBe(false);
   });
 });
 
@@ -184,7 +275,12 @@ describe('contacts', () => {
 describe('formatSse / parseSse (GA-27)', () => {
   const result = {
     event: 'result' as const,
-    data: { goal: { title: 'T', description: 'line one\nline two' }, subtasks: [] },
+    data: {
+      goal: { title: 'T', description: 'line one\nline two' },
+      subtasks: [],
+      links: [],
+      leftOut: 0,
+    },
   };
 
   it('round-trips events, keeping an incomplete tail for the next chunk', () => {

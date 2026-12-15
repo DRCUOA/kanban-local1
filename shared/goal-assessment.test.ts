@@ -14,16 +14,41 @@ describe('goal assessment', () => {
   });
 
   it('accepts only the two verdicts (GA-4)', () => {
-    expect(goalAssessmentSchema.safeParse({ verdict: 'goal', reason: 'r' }).success).toBe(true);
-    expect(goalAssessmentSchema.safeParse({ verdict: 'maybe', reason: 'r' }).success).toBe(false);
+    expect(
+      goalAssessmentSchema.safeParse({ verdict: 'goal', reason: 'r', related: [] }).success,
+    ).toBe(true);
+    expect(
+      goalAssessmentSchema.safeParse({ verdict: 'maybe', reason: 'r', related: [] }).success,
+    ).toBe(false);
   });
 
   it('trims the reason, cuts one that runs on, and refuses a verdict without one', () => {
-    expect(normaliseGoalAssessment({ verdict: 'goal', reason: ' Two trades. ' }).reason).toBe(
-      'Two trades.',
-    );
-    const long = normaliseGoalAssessment({ verdict: 'goal', reason: 'x'.repeat(2000) }).reason;
+    expect(
+      normaliseGoalAssessment({ verdict: 'goal', reason: ' Two trades. ', related: [] }, []).reason,
+    ).toBe('Two trades.');
+    const long = normaliseGoalAssessment(
+      { verdict: 'goal', reason: 'x'.repeat(2000), related: [] },
+      [],
+    ).reason;
     expect(long).toHaveLength(ASSESSMENT_REASON_MAX);
-    expect(() => normaliseGoalAssessment({ verdict: 'goal', reason: '  ' })).toThrow(/no reason/);
+    expect(() =>
+      normaliseGoalAssessment({ verdict: 'goal', reason: '  ', related: [] }, []),
+    ).toThrow(/no reason/);
+  });
+
+  it('keeps related work only for tasks the AI was shown, once each, duplicates first (GA-16)', () => {
+    const item = (taskId: number, duplicate: boolean) => ({ taskId, duplicate, reason: ' r ' });
+    const { related } = normaliseGoalAssessment(
+      {
+        verdict: 'goal',
+        reason: 'r',
+        related: [item(3, false), item(99, true), item(4, true), item(3, true)],
+      },
+      [3, 4],
+    );
+    expect(related).toEqual([
+      { taskId: 4, duplicate: true, reason: 'r' },
+      { taskId: 3, duplicate: false, reason: 'r' },
+    ]);
   });
 });

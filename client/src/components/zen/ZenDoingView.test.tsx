@@ -2,6 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import React from 'react';
+import { OPEN_LAYERS } from '@/hooks/use-keyboard-shortcuts';
 import { ZenDoingView, type ZenDoingViewProps } from './ZenDoingView';
 
 const renderView = (overrides: Partial<ZenDoingViewProps> = {}) => {
@@ -77,6 +78,11 @@ describe('ZenDoingView', () => {
     } finally {
       window.removeEventListener('keydown', boardShortcut);
     }
+  });
+
+  it('counts as open on top, so the board leaves Escape to it', () => {
+    renderView();
+    expect(screen.getByTestId('zen-doing-view').matches(OPEN_LAYERS)).toBe(true);
   });
 
   it('starts focus on the reading area, not on a button', () => {

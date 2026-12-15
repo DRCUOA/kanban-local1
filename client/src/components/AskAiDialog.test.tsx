@@ -53,7 +53,7 @@ describe('AskAiDialog', () => {
   });
 
   it('on confirmation saves the type, tells the form, then plans (GA-7)', () => {
-    assessState.data = { verdict: 'goal', reason: 'Two trades.' };
+    assessState.data = { verdict: 'goal', reason: 'Two trades.', related: [] };
     render(show());
     expect(screen.getByTestId('ask-ai-reason').textContent).toBe('Two trades.');
     fireEvent.click(screen.getByText('Make it a goal'));
@@ -69,7 +69,7 @@ describe('AskAiDialog', () => {
   });
 
   it('does not plan when the type could not be saved', () => {
-    assessState.data = { verdict: 'goal', reason: 'r' };
+    assessState.data = { verdict: 'goal', reason: 'r', related: [] };
     updateMutate.mockImplementation((_: unknown, o: { onError: (e: Error) => void }) => {
       o.onError(new Error('refused'));
     });
@@ -80,7 +80,7 @@ describe('AskAiDialog', () => {
   });
 
   it('lets the operator overrule a single-task verdict, or keep the task (GA-6)', () => {
-    assessState.data = { verdict: 'single-task', reason: 'One call.' };
+    assessState.data = { verdict: 'single-task', reason: 'One call.', related: [] };
     render(show());
     expect(screen.getByText('Make it a goal anyway')).toBeDefined();
     fireEvent.click(screen.getByText('Keep it as a task'));
@@ -90,16 +90,29 @@ describe('AskAiDialog', () => {
 
   it('plans a task that is already a goal without saving its type again', () => {
     tasks = [{ ...task, type: 'goal' }];
-    assessState.data = { verdict: 'goal', reason: 'r' };
+    assessState.data = { verdict: 'goal', reason: 'r', related: [] };
     render(show());
     fireEvent.click(screen.getByText('Plan this goal'));
     expect(props.onPlan).toHaveBeenCalledOnce();
     expect(updateMutate).not.toHaveBeenCalled();
   });
 
+  it('shows work already on the board, and marks a probable duplicate (GA-16)', () => {
+    tasks = [task, parent];
+    assessState.data = {
+      verdict: 'goal',
+      reason: 'r',
+      related: [{ taskId: 9, duplicate: true, reason: 'Same result.' }],
+    };
+    render(show());
+    const text = screen.getByTestId('ask-ai-related').textContent;
+    expect(text).toContain('Possible duplicate: #9 Tidy the section');
+    expect(text).toContain('Same result.');
+  });
+
   it('names the goal a building-block would leave', () => {
     tasks = [{ ...task, type: 'building-block', goalTaskId: 9 }, parent];
-    assessState.data = { verdict: 'goal', reason: 'r' };
+    assessState.data = { verdict: 'goal', reason: 'r', related: [] };
     render(show());
     expect(screen.getByTestId('ask-ai-leaves-goal').textContent).toContain('Tidy the section');
   });

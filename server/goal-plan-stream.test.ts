@@ -34,7 +34,12 @@ class FakeResponse extends EventEmitter {
   }
 }
 
-const plan: GoalPlanSuggestion = { goal: { title: 'T', description: 'D' }, subtasks: [] };
+const plan: GoalPlanSuggestion = {
+  goal: { title: 'T', description: 'D' },
+  subtasks: [],
+  links: [],
+  leftOut: 0,
+};
 
 beforeEach(() => {
   vi.useFakeTimers();

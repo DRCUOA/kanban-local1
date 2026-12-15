@@ -9,21 +9,27 @@ export interface KeyboardShortcuts {
   onPriorityChange?: (direction: 'up' | 'down') => void;
 }
 
+/** Dialogs, popovers, menus and lists that are open and close on Escape themselves. */
+export const OPEN_LAYERS = ['dialog', 'alertdialog', 'menu', 'listbox']
+  .map((role) => `[role="${role}"][data-state="open"]`)
+  .join(',');
+
 export function useKeyboardShortcuts(shortcuts: KeyboardShortcuts) {
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
       // Ignore if typing in an input, textarea, or contenteditable
       const target = event.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
-        // Allow Enter and Esc to work in inputs
-        if (event.key === 'Enter' && shortcuts.onSave && !event.shiftKey) {
+        // Allow Enter to work in inputs
+        // (Enter in a textarea is a new line, so it is left alone.)
+        if (
+          event.key === 'Enter' &&
+          target.tagName !== 'TEXTAREA' &&
+          shortcuts.onSave &&
+          !event.shiftKey
+        ) {
           event.preventDefault();
           shortcuts.onSave();
-          return;
-        }
-        if (event.key === 'Escape' && shortcuts.onCancel) {
-          event.preventDefault();
-          shortcuts.onCancel();
           return;
         }
         return;
@@ -40,13 +46,6 @@ export function useKeyboardShortcuts(shortcuts: KeyboardShortcuts) {
       if (event.key === 'Enter' && shortcuts.onSave) {
         event.preventDefault();
         shortcuts.onSave();
-        return;
-      }
-
-      // Esc = Cancel
-      if (event.key === 'Escape' && shortcuts.onCancel) {
-        event.preventDefault();
-        shortcuts.onCancel();
         return;
       }
 
@@ -81,4 +80,23 @@ export function useKeyboardShortcuts(shortcuts: KeyboardShortcuts) {
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [handleKeyDown]);
+
+  // Escape closes the one dialog that is open. A dialog closes itself on
+  // Escape too, but not while a task's hover preview is still up: the preview
+  // takes the key. With something open on top of a dialog, Escape belongs to
+  // that, and closing the task form underneath would be wrong. So what is open
+  // is read first, before any of them handles the key (hence capture).
+  const { onCancel } = shortcuts;
+  useEffect(() => {
+    if (!onCancel) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (document.querySelectorAll(OPEN_LAYERS).length > 1) return;
+      onCancel();
+    };
+    window.addEventListener('keydown', handleEscape, { capture: true });
+    return () => {
+      window.removeEventListener('keydown', handleEscape, { capture: true });
+    };
+  }, [onCancel]);
 }

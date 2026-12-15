@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 import type { Task, Stage } from '@shared/schema';
 import { buildExportBundle } from '@shared/export';
+import { OPEN_LAYERS } from '@/hooks/use-keyboard-shortcuts';
 import { ShareDialog, type ShareDialogSource } from './ShareDialog';
 
 const toastMock = vi.fn();
@@ -92,6 +93,11 @@ describe('ShareDialog', () => {
       />,
     );
     expect(screen.getByText('Share board')).toBeDefined();
+  });
+
+  it('counts as open on top, so the board leaves Escape to it', () => {
+    render(<ShareDialog source={taskSource([makeTask()])} open={true} onOpenChange={vi.fn()} />);
+    expect(screen.getByRole('dialog').matches(OPEN_LAYERS)).toBe(true);
   });
 
   it('renders nothing without a source', () => {
