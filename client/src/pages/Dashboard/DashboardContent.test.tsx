@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { DashboardContent } from './DashboardContent';
 import type { Task } from '@shared/schema';
@@ -63,6 +63,14 @@ describe('DashboardContent', () => {
   it('shows "No tasks match your search" when searchQuery is set', () => {
     render(<DashboardContent {...defaults} searchQuery="xyz" />);
     expect(screen.getByText('No tasks match your search.')).toBeDefined();
+  });
+
+  it('offers to clear the filters, not to create a task, when they leave nothing', () => {
+    const onClearFilters = vi.fn();
+    render(<DashboardContent {...defaults} filtered onClearFilters={onClearFilters} />);
+    expect(screen.queryByTestId('create-task-stub')).toBeNull();
+    fireEvent.click(screen.getByTestId('button-clear-filters-empty'));
+    expect(onClearFilters).toHaveBeenCalledOnce();
   });
 
   it('renders KanbanBoard when filteredTasks has items', () => {

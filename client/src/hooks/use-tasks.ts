@@ -76,7 +76,7 @@ export function useUpdateTask() {
 
 /**
  * Marks a task seen, so it stops counting as new. Fired when a task is opened;
- * the lists refetch so the landing page's NEW TASKS count drops with it.
+ * the lists refetch so the inbox count drops with it.
  */
 export function useMarkTaskViewed() {
   const queryClient = useQueryClient();

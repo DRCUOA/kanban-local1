@@ -74,7 +74,7 @@ describe('MoreActionsMenu', () => {
     expect(screen.queryByText('Print day sheet')).toBeNull();
   });
 
-  it('holds no filters: whose work and which goal are the landing page’s, sorting stays', () => {
+  it('holds no filters: projects and goals are the filter bar’s, sorting stays', () => {
     const onToggleSortByOwner = vi.fn();
     render(<MoreActionsMenu {...defaults} onToggleSortByOwner={onToggleSortByOwner} />);
     openMenu();

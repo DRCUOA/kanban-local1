@@ -19,14 +19,14 @@ import {
 import { useProjectScope } from './use-project-scope';
 
 /**
- * What the landing page chose for the board, shared by every page.
+ * What the board is filtered to, shared by every page.
  *
  * Persisted in localStorage for the same reason as the project scope: Archive
  * and Admin are full navigations that throw React state away, and a board
- * that forgot its filters on the way back would be no use as a landing step.
+ * that forgot its filters on the way back would have to be filtered again.
  *
- * Projects are the one row that has two homes. One project (or "No project")
- * is the header's project scope, so the board's fetch, the Add dialog's
+ * Projects are the one filter that has two homes. One project (or "No project")
+ * is the project scope, so the board's fetch, the Add dialog's
  * default and Archive/Filing all keep reading it as before; only a choice of
  * two or more is kept here, with the scope left at "All projects" underneath.
  * `filters.projects` is always the whole choice, whichever home it is in.
@@ -66,11 +66,11 @@ function selectionToScope(id: FilterId): ProjectScope {
 
 export interface BoardFiltersContextValue {
   filters: BoardFilters;
-  /** Replaces the project row; one project becomes the scope, more stay here. */
+  /** Replaces the projects chosen; one project becomes the scope, more stay here. */
   setProjects: (next: FilterId[]) => void;
-  /** Changes any other row. */
+  /** Changes any other filter. */
   update: (patch: Partial<Omit<BoardFilters, 'projects'>>) => void;
-  /** Every row back to "doesn't filter", the project scope included. */
+  /** Every filter back to "everything", the project scope included. */
   clear: () => void;
 }
 
@@ -151,26 +151,17 @@ export function useBoardFilters(): BoardFiltersContextValue {
 }
 
 /**
- * Lets go of chosen goals or tasks that are no longer on offer (archived,
- * binned, or outside what the earlier stages chose), so a choice nobody can
- * see or untick never narrows the board. One that is merely done stays on
- * offer while chosen. `offered` is undefined while the tasks are loading,
- * when nothing is let go.
+ * Lets go of chosen goals that are no longer on offer (archived, binned, or
+ * outside the chosen projects), so a choice nobody can see or untick never
+ * narrows the board. One that is merely done stays on offer while chosen.
+ * `offered` is undefined while the tasks are loading, when nothing is let go.
  */
-function usePruneChosen(key: 'goals' | 'tasks', offered: readonly Task[] | undefined): void {
+export function usePruneChosenGoals(offered: readonly Task[] | undefined): void {
   const { filters, update } = useBoardFilters();
-  const chosen = filters[key];
+  const chosen = filters.goals;
   useEffect(() => {
     if (!offered || chosen.length === 0) return;
     const kept = chosen.filter((id) => offered.some((t) => t.id === id));
-    if (kept.length !== chosen.length) update({ [key]: kept });
-  }, [key, offered, chosen, update]);
-}
-
-export function usePruneChosenGoals(offered: readonly Task[] | undefined): void {
-  usePruneChosen('goals', offered);
-}
-
-export function usePruneChosenTasks(offered: readonly Task[] | undefined): void {
-  usePruneChosen('tasks', offered);
+    if (kept.length !== chosen.length) update({ goals: kept });
+  }, [offered, chosen, update]);
 }

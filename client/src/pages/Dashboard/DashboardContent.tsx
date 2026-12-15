@@ -2,9 +2,7 @@
 import { type Task } from '@shared/schema';
 import { KanbanBoard } from '@/components/KanbanBoard';
 import { CreateTaskDialog } from '@/components/CreateTaskDialog';
-import { LayoutDashboard, SlidersHorizontal } from 'lucide-react';
-import { useLocation } from 'wouter';
-import { ROUTES } from '@shared/constants';
+import { LayoutDashboard, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -16,10 +14,9 @@ export interface DashboardContentProps {
   searchQuery: string;
   /** Order cards by owner name instead of by due date (EPIC-06 OWN-R33). */
   sortByOwner?: boolean;
-  /** True while a landing page row is narrowing the board. */
-  landingFiltered?: boolean;
-  /** The columns the landing page chose; absent is every open column. */
-  columnStageIds?: number[];
+  /** True while the project or goal filter is narrowing the board. */
+  filtered?: boolean;
+  onClearFilters?: () => void;
   onTaskClick: (task: Task) => void;
 }
 
@@ -30,11 +27,10 @@ export function DashboardContent({
   boardLayout,
   searchQuery,
   sortByOwner = false,
-  landingFiltered = false,
-  columnStageIds,
+  filtered = false,
+  onClearFilters,
   onTaskClick,
 }: DashboardContentProps) {
-  const [, navigate] = useLocation();
   return (
     // Vertical is a page that scrolls: a long run-off at its end lets the last
     // card clear the selection toolbar and toasts that float above the nav.
@@ -67,7 +63,6 @@ export function DashboardContent({
               boardLayout={boardLayout}
               searchQuery={searchQuery}
               sortByOwner={sortByOwner}
-              columnStageIds={columnStageIds}
             />
           </div>
         ) : (
@@ -77,28 +72,26 @@ export function DashboardContent({
             </div>
             <h3 className="text-lg font-bold mb-2 text-foreground">No tasks found</h3>
             <p className="text-muted-foreground text-sm mb-6">
-              {searchQuery && landingFiltered
+              {searchQuery && filtered
                 ? 'No tasks match your search within the current filters.'
                 : searchQuery
                   ? 'No tasks match your search.'
-                  : landingFiltered
+                  : filtered
                     ? 'No task matches the filters on the board.'
                     : 'Create your first task to get started.'}
             </p>
-            {landingFiltered && !searchQuery && (
+            {filtered && !searchQuery && (
               <Button
                 variant="outline"
                 className="gap-2 rounded-md"
-                onClick={() => {
-                  navigate(ROUTES.HOME);
-                }}
-                data-testid="button-change-filters-empty"
+                onClick={onClearFilters}
+                data-testid="button-clear-filters-empty"
               >
-                <SlidersHorizontal className="h-4 w-4" aria-hidden />
-                Change filters
+                <X className="h-4 w-4" aria-hidden />
+                Clear filters
               </Button>
             )}
-            {!searchQuery && !landingFiltered && <CreateTaskDialog />}
+            {!searchQuery && !filtered && <CreateTaskDialog />}
           </div>
         )}
       </div>

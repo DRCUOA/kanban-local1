@@ -6,7 +6,7 @@ import { DEFAULT_PROJECT_COLOR } from '@shared/constants';
 import { useProjectScope } from '@/hooks/use-project-scope';
 import { cn } from '@/lib/utils';
 
-/** Rows shown before "Show all": enough to triage from without pushing the filters off screen. */
+/** Rows shown before "Show all": enough to triage from at a glance. */
 export const INBOX_PREVIEW = 5;
 
 function arrivedLabel(createdAt: Date | string | null): string {
@@ -19,11 +19,11 @@ function arrivedLabel(createdAt: Date | string | null): string {
 
 /**
  * The inbox: tasks mail made that nobody has opened, newest first, opened from
- * the landing page's header. It is not a filter: a row opens its task here, and the
- * task leaves the inbox once it has been opened. The board shows it like any
- * other task, wherever the filters below put it.
+ * the board's header. It is not a filter: a row opens its task, and the task
+ * leaves the inbox once it has been opened. The board shows it like any other
+ * task, wherever the filters put it.
  */
-export function LandingInbox({
+export function InboxList({
   tasks,
   onOpen,
   className,
@@ -43,7 +43,7 @@ export function LandingInbox({
     <section
       aria-labelledby={headingId}
       className={cn('neo-raised overflow-hidden', className)}
-      data-testid="landing-inbox"
+      data-testid="inbox-list"
     >
       <div className="flex items-center gap-3 px-4 py-3">
         <Inbox className="h-5 w-5 shrink-0 text-primary" aria-hidden />

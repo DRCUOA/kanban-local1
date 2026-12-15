@@ -11,8 +11,7 @@ import { useBoardLayout } from '@/hooks/use-board-layout';
 import { useProjectScope } from '@/hooks/use-project-scope';
 import { type Task } from '@shared/schema';
 import { ROUTES } from '@shared/constants';
-import { Loader2, SlidersHorizontal } from 'lucide-react';
-import { useLocation } from 'wouter';
+import { Loader2 } from 'lucide-react';
 import { useStages, useSubStages } from '@/hooks/use-stages';
 import { usePrintDaySheet } from '@/components/day-sheet/use-print-day-sheet';
 import { describeDaySheetScope } from '@/components/day-sheet/scope';
@@ -20,21 +19,17 @@ import { NavDropSlotsProvider } from '@/components/nav-drop-slots';
 import { DashboardHeader } from './DashboardHeader';
 import { DashboardContent } from './DashboardContent';
 import { DashboardBottomNav } from './DashboardBottomNav';
-import { useOwners } from '@/hooks/use-owners';
 import { useFilteredTasks } from './use-filtered-tasks';
-import { ActiveFilters } from './ActiveFilters';
+import { BoardFilterBar } from './BoardFilterBar';
+import { InboxButton } from './InboxButton';
 import { describeActiveFilters } from './active-filters';
-import {
-  useBoardFilters,
-  usePruneChosenGoals,
-  usePruneChosenTasks,
-} from '@/hooks/use-board-filters';
+import { useBoardFilters, usePruneChosenGoals } from '@/hooks/use-board-filters';
+import { inboxTasks } from '@/lib/inbox';
 import {
   FILTER_NONE,
   boardColumnStages,
   boardFiltersActive,
   goalsOnOffer,
-  tasksOnOffer,
 } from '@/lib/board-filters';
 import { useTaskImportExport } from './use-task-import-export';
 
@@ -42,10 +37,14 @@ import { useTaskImportExport } from './use-task-import-export';
 export interface DashboardProps {}
 
 export default function Dashboard(_props: DashboardProps) {
-  // The board is scoped server-side to the project chosen on the landing page;
+  // The board is scoped server-side when the filter bar has one project chosen;
   // stages, sub-stages and every control stay exactly as they are unscoped.
   const { scope } = useProjectScope();
   const { data: tasks, isLoading, error } = useTasks(scope);
+  // Every project's tasks, whatever is chosen: the inbox counts them all, and
+  // the Goal filter offers goals from whichever projects are ticked next. The
+  // same cached query as above while nothing is scoped.
+  const { data: allTasks } = useTasks('all');
   // Only used by the search-by-ID path, so a slow/failed fetch never blocks the board.
   const { data: archivedTasks } = useArchivedTasks(scope);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
@@ -59,63 +58,44 @@ export default function Dashboard(_props: DashboardProps) {
   const { boardLayout, toggleBoardLayout } = useBoardLayout();
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [isShareBoardOpen, setIsShareBoardOpen] = useState(false);
-  // Whether cards are ordered by owner (EPIC-06). Whose work the board shows
-  // is one of the landing page's rows: the landing page is the only place the
-  // board is filtered, and the board only names what it chose.
+  // Whether cards are ordered by owner (EPIC-06).
   const [sortByOwner, setSortByOwner] = useState(false);
-  const { filters: boardFilters } = useBoardFilters();
-  const [, navigate] = useLocation();
+  const { filters: boardFilters, clear: clearFilters } = useBoardFilters();
 
   const { data: stages = [] } = useStages();
-  const { data: owners = [] } = useOwners();
-  const { projects, currentProject, projectById } = useProjectScope();
-  // The goals the landing page could have chosen, for the chips' names. A
-  // chosen goal that leaves the scope (another project chosen, archived)
-  // stops filtering; one that is merely done keeps filtering until unticked.
+  const { currentProject, projectById } = useProjectScope();
+  // The goals the filter bar offers. A chosen goal that leaves the chosen
+  // projects, or is archived, stops filtering; one that is merely done keeps
+  // filtering until it is unticked.
   const goals = useMemo(
     () =>
-      tasks ? goalsOnOffer(tasks, stages, boardFilters.projects, boardFilters.goals) : undefined,
-    [tasks, stages, boardFilters.projects, boardFilters.goals],
+      allTasks
+        ? goalsOnOffer(allTasks, stages, boardFilters.projects, boardFilters.goals)
+        : undefined,
+    [allTasks, stages, boardFilters.projects, boardFilters.goals],
   );
   usePruneChosenGoals(goals);
-  // Likewise a picked task that has been archived or binned since.
-  const offeredTasks = useMemo(
-    () =>
-      tasks
-        ? tasksOnOffer(tasks, stages, boardFilters.projects, boardFilters.goals, boardFilters.tasks)
-        : undefined,
-    [tasks, stages, boardFilters.projects, boardFilters.goals, boardFilters.tasks],
+  const anyGoals = useMemo(
+    () => goalsOnOffer(allTasks ?? [], stages, []).length > 0,
+    [allTasks, stages],
   );
-  usePruneChosenTasks(offeredTasks);
+  const inbox = useMemo(() => inboxTasks(allTasks ?? []), [allTasks]);
 
   const sortedStages = useMemo(() => [...stages].sort((a, b) => a.order - b.order), [stages]);
 
+  // Named on the printed day sheet.
   const activeFilters = describeActiveFilters({
     scope,
     projectName: currentProject?.name ?? null,
-    hasProjects: projects.length > 0,
-    projectNames:
-      boardFilters.projects.length > 1
-        ? boardFilters.projects.map((id) =>
-            id === FILTER_NONE ? 'No project' : (projectById(id)?.name ?? 'Unknown project'),
-          )
-        : undefined,
-    owners,
-    ownerSelection: boardFilters.owners,
+    projectNames: boardFilters.projects.map((id) =>
+      id === FILTER_NONE ? 'No project' : (projectById(id)?.name ?? 'Unknown project'),
+    ),
     searchQuery,
     focusMode,
     goalNames: boardFilters.goals.map(
       (id) => goals?.find((g) => g.id === id)?.title ?? 'Unknown goal',
     ),
-    taskNames: boardFilters.tasks.map(
-      (id) => offeredTasks?.find((t) => t.id === id)?.title ?? 'Unknown task',
-    ),
-    stageNames: sortedStages
-      .filter((stage) => boardFilters.stages.includes(stage.id))
-      .map((stage) => stage.name.trim()),
   });
-
-  const narrowingFilters = activeFilters.filter((f) => f.narrowing);
 
   const filteredTasks = useFilteredTasks({
     tasks,
@@ -127,14 +107,11 @@ export default function Dashboard(_props: DashboardProps) {
     boardFilters,
   });
 
-  // Only when the landing page chose stages; otherwise the board picks its
-  // usual open columns itself.
-  const columnStageIds = useMemo(
-    () =>
-      boardFilters.stages.length === 0
-        ? undefined
-        : boardColumnStages(sortedStages, boardFilters).map((s) => s.id),
-    [sortedStages, boardFilters],
+  const columnStages = useMemo(() => boardColumnStages(sortedStages), [sortedStages]);
+  // Finished tasks are live but behind Filing, so they are not counted.
+  const showing = useMemo(
+    () => filteredTasks.filter((t) => columnStages.some((s) => s.id === t.stageId)).length,
+    [filteredTasks, columnStages],
   );
   const { handleExport, handleImport } = useTaskImportExport({ tasks, stages });
 
@@ -143,10 +120,10 @@ export default function Dashboard(_props: DashboardProps) {
   const { data: subStages = [] } = useSubStages();
   const { printDaySheet, daySheetPortal } = usePrintDaySheet({
     tasks: filteredTasks,
-    columnStages: boardColumnStages(sortedStages, boardFilters),
+    columnStages,
     stages,
     subStages,
-    scopeLabel: describeDaySheetScope(narrowingFilters),
+    scopeLabel: describeDaySheetScope(activeFilters),
     projectById,
   });
 
@@ -201,22 +178,6 @@ export default function Dashboard(_props: DashboardProps) {
   // offers it from lg, the bottom nav on a phone.
   const goalsHref = projectViewPath(scope);
 
-  // Beside the filter chips: the chips say what narrows the board, this is
-  // the way back to the landing page that chose it.
-  const changeFilters = (
-    <button
-      type="button"
-      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[11px] leading-none text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground active:scale-95"
-      onClick={() => {
-        navigate(ROUTES.HOME);
-      }}
-      data-testid="button-change-filters"
-    >
-      <SlidersHorizontal className="h-3 w-3" aria-hidden />
-      Change
-    </button>
-  );
-
   const moreActions = {
     viewMode,
     focusMode,
@@ -257,45 +218,31 @@ export default function Dashboard(_props: DashboardProps) {
             setSearchQuery('');
           }}
           goalsHref={goalsHref}
+          inbox={<InboxButton tasks={inbox} onOpenTask={handleTaskClick} />}
           {...moreActions}
         />
 
-        {tasks && tasks.length > 0 && (
-          <>
-            {/* Phones: a filter must never be invisible. One quiet line shows
-              what the landing page chose, with the way back to it, and the
-              warning icons scroll sideways in a single row instead of wrapping. */}
-            <div className="space-y-1.5 px-3 pt-2 lg:hidden" data-testid="phone-filter-strip">
-              {/* Both rows sit about the centre; the pills scroll from the
-                  left only once they are wider than the screen. */}
-              {narrowingFilters.length > 0 && (
-                // Wraps rather than spill: Change drops under the chips when
-                // they need the width.
-                <div className="flex flex-wrap items-center justify-center gap-1.5">
-                  <ActiveFilters filters={narrowingFilters} className="max-w-full" />
-                  {changeFilters}
-                </div>
-              )}
-              <div className="-mx-3 overflow-x-auto px-3 pb-1">
-                <TaskWarnings tasks={tasks} className="mx-auto w-max flex-nowrap" />
-              </div>
+        {/* The filters, then the warning icons: one row from the tablet
+            breakpoint, two on a phone, where the icons scroll sideways rather
+            than wrap. Drawn whatever the board holds, so a project with no
+            tasks can always be unticked. */}
+        <div
+          className="flex flex-col gap-1.5 px-3 pt-2 lg:flex-row lg:items-center lg:gap-3"
+          data-testid="board-strip"
+        >
+          <BoardFilterBar
+            goals={goals ?? []}
+            anyGoals={anyGoals}
+            showing={showing}
+            className="lg:flex-1"
+          />
+          {tasks && tasks.length > 0 && (
+            <div className="-mx-3 overflow-x-auto px-3 pb-1 lg:mx-0 lg:ml-auto lg:overflow-visible lg:p-0">
+              {/* Counted against every task in scope, not what the goals leave. */}
+              <TaskWarnings tasks={tasks} className="mx-auto w-max flex-nowrap" />
             </div>
-
-            {/* From the tablet breakpoint the filter chips and the warning
-                icons share one row above the board. */}
-            <div
-              className="hidden items-center gap-3 px-3 pt-2 lg:flex"
-              data-testid="wide-filter-strip"
-            >
-              <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                <ActiveFilters filters={activeFilters} className="min-w-0 justify-start" />
-                {changeFilters}
-              </div>
-              {/* Counted against the whole board, not what the filters leave. */}
-              <TaskWarnings tasks={tasks} className="ml-auto flex-nowrap" />
-            </div>
-          </>
-        )}
+          )}
+        </div>
 
         <DashboardContent
           filteredTasks={filteredTasks}
@@ -303,8 +250,8 @@ export default function Dashboard(_props: DashboardProps) {
           viewMode={viewMode}
           boardLayout={boardLayout}
           sortByOwner={sortByOwner}
-          landingFiltered={boardFiltersActive(boardFilters)}
-          columnStageIds={columnStageIds}
+          filtered={boardFiltersActive(boardFilters)}
+          onClearFilters={clearFilters}
           searchQuery={searchQuery}
           onTaskClick={handleTaskClick}
         />

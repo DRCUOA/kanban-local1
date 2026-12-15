@@ -1,7 +1,6 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Search, Target, X } from 'lucide-react';
-import { ROUTES } from '@shared/constants';
 import { useLocation } from 'wouter';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -16,26 +15,28 @@ export interface DashboardHeaderProps extends MoreActionsMenuProps {
   onClearSearch: () => void;
   /** The goals view of the board's scope: one project, "No project" or every project. */
   goalsHref?: string;
+  /** The inbox button, in the bar at every width. */
+  inbox?: ReactNode;
 }
 
 /**
- * App header. It carries no filters: what the board shows is chosen on the
- * landing page, which the logo leads back to, and the strip under the header
- * names it. On a phone it is one row: the logo, the app name filling the bar,
- * and the search toggle at the end. Goals and More are not here on a phone:
+ * App header. It carries no filters: they sit in the strip under it
+ * (BoardFilterBar). On a phone it is one row: the logo, the app name filling
+ * the bar, and the search toggle and inbox at the end. Goals and More are not here on a phone:
  * they sit in the bottom nav. The row never wraps. The search field opens
  * under the row on demand and stays open while a query is active, so a
  * search is never hidden.
  *
  * From the tablet breakpoint (`lg`) there is room for everything at once:
  * title and tagline beside the logo, the always-visible search field
- * right-aligned in the title row, then Goals and More.
+ * right-aligned in the title row, then the inbox, Goals and More.
  */
 export function DashboardHeader({
   searchQuery,
   onSearchChange,
   onClearSearch,
   goalsHref,
+  inbox,
   ...moreActions
 }: DashboardHeaderProps) {
   const [, navigate] = useLocation();
@@ -78,20 +79,10 @@ export function DashboardHeader({
           data-testid="app-bar"
         >
           <div className="flex flex-none items-center lg:order-1">
-            {/* A bare mark on a phone; the raised tile from lg. It leads back
-                to the landing page, where the board's filters are chosen. */}
-            <button
-              type="button"
-              aria-label="Choose what the board shows"
-              title="Choose what the board shows"
-              className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-md transition-all active:scale-90 lg:neo-raised lg:rounded-lg"
-              onClick={() => {
-                navigate(ROUTES.HOME);
-              }}
-              data-testid="button-landing"
-            >
+            {/* A bare mark on a phone; the raised tile from lg. */}
+            <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center lg:neo-raised lg:rounded-lg">
               <AppLogo className="h-7 w-7 lg:h-6 lg:w-6" />
-            </button>
+            </div>
           </div>
 
           <div className="min-w-0 flex-1 text-center lg:order-2 lg:flex-initial lg:text-left">
@@ -122,6 +113,7 @@ export function DashboardHeader({
             >
               <Search className="h-5 w-5" aria-hidden />
             </button>
+            {inbox}
             {/* On a phone these two live in the bottom nav instead. */}
             <div className="hidden items-center gap-1 lg:flex" data-testid="app-bar-wide-actions">
               {goalsHref !== undefined && (

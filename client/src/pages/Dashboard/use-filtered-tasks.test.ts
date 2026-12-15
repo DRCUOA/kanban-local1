@@ -274,10 +274,10 @@ describe('useFilteredTasks', () => {
   });
 });
 
-describe('useFilteredTasks, the search box and the landing page rows', () => {
-  const mine = makeTask({ id: 1, title: 'Urgent mine', ownerId: 1 });
-  const theirs = makeTask({ id: 2, title: 'Urgent theirs', ownerId: 2 });
-  const other = makeTask({ id: 3, title: 'Something else', ownerId: 1 });
+describe('useFilteredTasks, the search box and the filter bar', () => {
+  const mine = makeTask({ id: 1, title: 'Urgent mine', projectId: 1 });
+  const theirs = makeTask({ id: 2, title: 'Urgent theirs', projectId: 2 });
+  const other = makeTask({ id: 3, title: 'Something else', projectId: 1 });
 
   const filtered = (options: Partial<Parameters<typeof useFilteredTasks>[0]>) =>
     renderHook(() =>
@@ -291,17 +291,17 @@ describe('useFilteredTasks, the search box and the landing page rows', () => {
       }),
     ).result.current.map((t) => t.id);
 
-  it('narrows the search with the rows rather than replacing them', () => {
-    const owners = { ...EMPTY_BOARD_FILTERS, owners: [1] };
+  it('narrows the search with the filters rather than replacing them', () => {
+    const mineOnly = { ...EMPTY_BOARD_FILTERS, projects: [1] };
     expect(filtered({ searchQuery: 'urgent' })).toEqual([1, 2]);
-    expect(filtered({ searchQuery: 'urgent', boardFilters: owners })).toEqual([1]);
+    expect(filtered({ searchQuery: 'urgent', boardFilters: mineOnly })).toEqual([1]);
   });
 
   it('lets an ID search through, as every other filter does', () => {
     // The ID lookup is the one search that outranks the filters: asking for
     // task 2 by number means "show me task 2", wherever it is.
     expect(
-      filtered({ searchQuery: '2', boardFilters: { ...EMPTY_BOARD_FILTERS, owners: [1] } }),
+      filtered({ searchQuery: '2', boardFilters: { ...EMPTY_BOARD_FILTERS, projects: [1] } }),
     ).toEqual([2]);
   });
 });
@@ -334,7 +334,7 @@ describe('useFilteredTasks goal filter', () => {
   });
 });
 
-describe('useFilteredTasks and the landing page rows', () => {
+describe('useFilteredTasks and the filter bar', () => {
   const run = (boardFilters: Partial<BoardFilters>, tasks: Task[]) =>
     renderHook(() =>
       useFilteredTasks({
@@ -349,26 +349,15 @@ describe('useFilteredTasks and the landing page rows', () => {
       .result.current.map((t) => t.id)
       .sort((a, b) => a - b);
 
-  it('lets any of the chosen owners through, the unassigned included', () => {
+  it('narrows by several projects, and by goals inside them', () => {
     const tasks = [
-      makeTask({ id: 1, ownerId: 1 }),
-      makeTask({ id: 2, ownerId: 2 }),
-      makeTask({ id: 3, ownerId: 3 }),
-      makeTask({ id: 4, ownerId: null }),
-    ];
-    expect(run({ owners: [1, 3] }, tasks)).toEqual([1, 3]);
-    expect(run({ owners: [2, 'none'] }, tasks)).toEqual([2, 4]);
-  });
-
-  it('narrows by several projects and by stage, each row with the others', () => {
-    const tasks = [
-      makeTask({ id: 1, projectId: 7, stageId: 1 }),
-      makeTask({ id: 2, projectId: 8, stageId: 2 }),
-      makeTask({ id: 3, projectId: 9, stageId: 1 }),
-      makeTask({ id: 4, projectId: null, stageId: 1 }),
+      makeTask({ id: 1, projectId: 7, goalTaskId: 20 }),
+      makeTask({ id: 2, projectId: 8 }),
+      makeTask({ id: 3, projectId: 9 }),
+      makeTask({ id: 4, projectId: null }),
     ];
     expect(run({ projects: [7, 8] }, tasks)).toEqual([1, 2]);
-    expect(run({ projects: [7, 'none'], stages: [1] }, tasks)).toEqual([1, 4]);
-    expect(run({ projects: [7, 8], stages: [2] }, tasks)).toEqual([2]);
+    expect(run({ projects: [7, 'none'] }, tasks)).toEqual([1, 4]);
+    expect(run({ projects: [7, 8], goals: [20] }, tasks)).toEqual([1]);
   });
 });

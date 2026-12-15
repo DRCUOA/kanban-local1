@@ -1,7 +1,7 @@
 import type { Task } from '@shared/schema';
 
 /**
- * The inbox at the top of the landing page: tasks mail made that nobody has
+ * The inbox in the board's header: tasks mail made that nobody has
  * opened. `tasks.viewed_at` is null only for those (createEmailTasks leaves it
  * so); opening the task dialog stamps it, and the task leaves the inbox.
  */
