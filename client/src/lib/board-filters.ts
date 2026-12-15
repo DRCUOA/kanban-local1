@@ -47,6 +47,50 @@ export function matchesBoardFilters(task: Task, filters: BoardFilters): boolean 
   return listAllows(filters.goals, (g) => task.id === g || task.goalTaskId === g);
 }
 
+/**
+ * The board with each goal as one card: every building-block in `shown` gives
+ * way to its goal. A chosen goal is the request to see it broken down, so with
+ * the goal filter on nothing folds.
+ *
+ * A block folds only into a goal whose own card can be on this board. One
+ * whose goal is done, archived, binned or outside the chosen projects keeps
+ * its card, or open work would be on no board at all. A block the search or
+ * focus mode let through brings its goal with it, in the block's place, even
+ * when the goal does not match by itself.
+ *
+ * `tasks` is the whole list the board was filtered from.
+ */
+export function foldBlocksIntoGoals(
+  shown: Task[],
+  tasks: Task[],
+  stages: Stage[],
+  filters: BoardFilters,
+): Task[] {
+  if (filters.goals.length > 0) return shown;
+  const columnIds = new Set(boardColumnStages(stages).map((s) => s.id));
+  const goalCards = new Map(
+    tasks
+      .filter(
+        (t) =>
+          t.type === TASK_TYPE.GOAL &&
+          t.deletedAt == null &&
+          columnIds.has(t.stageId) &&
+          matchesBoardFilters(t, filters),
+      )
+      .map((t) => [t.id, t]),
+  );
+  const folded = new Map<number, Task>();
+  for (const task of shown) {
+    const goal =
+      task.type === TASK_TYPE.BUILDING_BLOCK && task.goalTaskId != null
+        ? goalCards.get(task.goalTaskId)
+        : undefined;
+    const card = goal ?? task;
+    folded.set(card.id, card);
+  }
+  return [...folded.values()];
+}
+
 /** The columns the board draws: the open ones, with finished work behind Filing. */
 export function boardColumnStages(sortedStages: Stage[]): Stage[] {
   return sortedStages.filter((s) => !isClosedStageKind(stageKind(s)));

@@ -66,6 +66,22 @@ export function goalProgress(blocks: Task[], stages: Stage[]): GoalProgress {
   };
 }
 
+/** Every live goal's progress, by goal id. */
+export function progressByGoal(tasks: Task[], stages: Stage[]): Map<number, GoalProgress> {
+  const out = new Map<number, GoalProgress>();
+  for (const t of tasks) {
+    if (isLive(t) && t.type === TASK_TYPE.GOAL) out.set(t.id, { done: 0, total: 0 });
+  }
+  for (const t of tasks) {
+    if (!isLive(t) || t.type !== TASK_TYPE.BUILDING_BLOCK || t.goalTaskId == null) continue;
+    const progress = out.get(t.goalTaskId);
+    if (!progress) continue;
+    progress.total += 1;
+    if (isClosedTaskByStage(t, stages)) progress.done += 1;
+  }
+  return out;
+}
+
 /**
  * The goal's blocks scheduled along their dependencies. Ties between tasks that
  * could start together fall to the earlier due date, so the order reads as the

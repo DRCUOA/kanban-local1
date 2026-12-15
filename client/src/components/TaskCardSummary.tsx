@@ -1,11 +1,12 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-explicit-any, @typescript-eslint/no-misused-promises, @typescript-eslint/no-floating-promises, @typescript-eslint/no-confusing-void-expression, @typescript-eslint/prefer-nullish-coalescing, @typescript-eslint/return-await, @typescript-eslint/no-unnecessary-condition, @typescript-eslint/no-unused-vars, @typescript-eslint/no-empty-function, @typescript-eslint/no-redundant-type-constituents, @typescript-eslint/no-unnecessary-type-conversion, @typescript-eslint/no-unnecessary-boolean-literal-compare, @typescript-eslint/require-await, @typescript-eslint/no-unused-expressions, @typescript-eslint/no-non-null-assertion, @typescript-eslint/prefer-optional-chain -- R2 baseline: strict fixes deferred to follow-up tasks */
 import { Task } from '@shared/schema';
-import { EFFORT_MAX } from '@shared/constants';
+import { EFFORT_MAX, TASK_TYPE } from '@shared/constants';
 import { getTaskWarningHighlight } from '@shared/task-warning-highlight';
 import { TASK_WARNING_BORDER_COLOR } from '@/lib/task-warning-border';
 import { useStages } from '@/hooks/use-stages';
 import { useProjectScope } from '@/hooks/use-project-scope';
 import { useState } from 'react';
+import { Target } from 'lucide-react';
 import { useDndContext } from '@dnd-kit/core';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -13,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { richTextToPlainText } from '@/lib/rich-text';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { useTaskSelection } from './task-selection-context';
+import { useGoalProgress } from './goal-progress-context';
 
 interface TaskCardSummaryProps {
   task: Task;
@@ -32,6 +34,8 @@ export function TaskCardSummary({ task, onClick, stageColor }: TaskCardSummaryPr
   const project = showProjectOnCards ? projectById(task.projectId) : null;
   const { selectedTaskIds, onTaskContextMenu } = useTaskSelection();
   const isSelected = selectedTaskIds.has(task.id);
+  const isGoal = task.type === TASK_TYPE.GOAL;
+  const progress = useGoalProgress(task);
   const warningHighlight = getTaskWarningHighlight(task, stages);
   const panelBorderColor =
     warningHighlight != null
@@ -95,6 +99,10 @@ export function TaskCardSummary({ task, onClick, stageColor }: TaskCardSummaryPr
     onClick(task);
   };
 
+  const blocksDone =
+    progress && progress.total > 0
+      ? `${progress.done} of ${progress.total} building-blocks done`
+      : null;
   const effort = task.effort ?? 1;
   const circleSizePx = 48 + effort * 12;
   const circleFontSize = effort <= 2 ? 'text-sm' : effort <= 4 ? 'text-base' : 'text-lg';
@@ -155,20 +163,30 @@ export function TaskCardSummary({ task, onClick, stageColor }: TaskCardSummaryPr
       onTouchStart={triggerHapticFeedback}
       onContextMenu={(e) => onTaskContextMenu(task, e)}
       className={cn(
-        'rounded-full flex items-center justify-center cursor-pointer transition-all duration-200 ease-out select-none',
+        'relative rounded-full flex items-center justify-center cursor-pointer transition-all duration-200 ease-out select-none',
         'active:scale-[0.88] focus-visible:scale-[1.03] task-summary-magnify',
         stageColor ? 'neo-beveled-circle-colored' : 'neo-beveled-circle',
         // Outline, not ring: the beveled circles set box-shadow inline, which
         // would swallow a ring-based highlight.
         isSelected && 'outline outline-2 outline-offset-2 outline-primary',
       )}
-      aria-label={`${task.title} (effort: ${effort}/${EFFORT_MAX})`}
+      aria-label={`${isGoal ? `Goal: ${task.title}, ${blocksDone ?? 'no building-blocks yet'}` : task.title} (effort: ${effort}/${EFFORT_MAX})`}
     >
       <span
         className={cn(circleFontSize, 'font-semibold text-foreground text-center relative z-10')}
       >
         {task.id}
       </span>
+      {isGoal && (
+        <span
+          className="absolute -bottom-1.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-0.5 whitespace-nowrap rounded-full border border-primary/60 bg-background px-1.5 text-[11px] font-semibold leading-4 tabular-nums text-primary"
+          data-testid="task-summary-goal"
+          aria-hidden
+        >
+          <Target className="h-3 w-3" />
+          {progress && progress.total > 0 && `${progress.done}/${progress.total}`}
+        </span>
+      )}
     </div>
   );
 
@@ -178,6 +196,11 @@ export function TaskCardSummary({ task, onClick, stageColor }: TaskCardSummaryPr
       <HoverCardContent className="pointer-events-none" side="top" collisionPadding={8}>
         <div className="space-y-2">
           <p className="text-base font-semibold leading-tight text-foreground">{task.title}</p>
+          {isGoal && (
+            <p className="text-xs text-muted-foreground" data-testid="task-summary-progress">
+              Goal: {blocksDone ?? 'no building-blocks yet'}
+            </p>
+          )}
           {project && (
             <p className="text-xs text-muted-foreground" data-testid="task-summary-project">
               Project: <span className="font-medium text-foreground">{project.name}</span>

@@ -29,7 +29,7 @@ export interface UseFilteredTasksOptions {
  * A search of digits only (optionally prefixed with `#`) is an ID lookup, not a
  * text search: `161` means "show me task 161", not "every task mentioning 161".
  */
-function parseTaskIdQuery(searchQuery: string): number | null {
+export function parseTaskIdQuery(searchQuery: string): number | null {
   const match = /^#?(\d+)$/.exec(searchQuery.trim());
   if (!match?.[1]) return null;
   const id = Number(match[1]);

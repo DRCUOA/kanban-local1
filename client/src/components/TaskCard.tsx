@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-explicit-any, @typescript-eslint/no-misused-promises, @typescript-eslint/no-floating-promises, @typescript-eslint/no-confusing-void-expression, @typescript-eslint/prefer-nullish-coalescing, @typescript-eslint/return-await, @typescript-eslint/no-unnecessary-condition, @typescript-eslint/no-unused-vars, @typescript-eslint/no-empty-function, @typescript-eslint/no-redundant-type-constituents, @typescript-eslint/no-unnecessary-type-conversion, @typescript-eslint/no-unnecessary-boolean-literal-compare, @typescript-eslint/require-await, @typescript-eslint/no-unused-expressions, @typescript-eslint/no-non-null-assertion, @typescript-eslint/prefer-optional-chain -- R2 baseline: strict fixes deferred to follow-up tasks */
 import { Task } from '@shared/schema';
-import { TASK_PRIORITY, EFFORT_MAX } from '@shared/constants';
+import { TASK_PRIORITY, TASK_TYPE, EFFORT_MAX } from '@shared/constants';
 import { getTaskWarningHighlight } from '@shared/task-warning-highlight';
 import { formatDueDayLabel, isDueTodayOn, isTaskOverdueOn } from '@shared/briefing';
 import { TASK_WARNING_BORDER_COLOR } from '@/lib/task-warning-border';
@@ -11,13 +11,14 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { GripVertical, Clock, AlertCircle, User } from 'lucide-react';
+import { GripVertical, Clock, AlertCircle, Target, User } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { InlineTaskEditor } from './InlineTaskEditor';
 import { ProjectChip } from './ProjectChip';
 import { OwnerChip } from './OwnerChip';
 import { RichTextContent } from './RichTextContent';
 import { useTaskSelection } from './task-selection-context';
+import { useGoalProgress } from './goal-progress-context';
 
 interface TaskCardProps {
   task: Task;
@@ -34,6 +35,8 @@ export function TaskCard({ task, onClick, stageColor, onInlineEdit }: TaskCardPr
   const owner = useOwnerById()(task.ownerId);
   const { selectedTaskIds, onTaskContextMenu } = useTaskSelection();
   const isSelected = selectedTaskIds.has(task.id);
+  const isGoal = task.type === TASK_TYPE.GOAL;
+  const progress = useGoalProgress(task);
   const warningHighlight = getTaskWarningHighlight(task, stages);
   const borderColor =
     warningHighlight != null ? TASK_WARNING_BORDER_COLOR[warningHighlight] : stageColor;
@@ -144,6 +147,17 @@ export function TaskCard({ task, onClick, stageColor, onInlineEdit }: TaskCardPr
 
           {/* Project, Priority, Effort, Owner - compact row */}
           <div className="flex items-center gap-1.5 mb-2 flex-wrap">
+            {isGoal && (
+              <Badge
+                variant="outline"
+                className="text-xs font-medium px-1.5 py-0 touch-target-sm min-h-0 min-w-0 h-5 gap-1 border-primary/60 text-primary"
+                data-testid="task-card-goal"
+              >
+                <Target className="h-3 w-3 shrink-0" aria-hidden />
+                Goal
+                {progress && progress.total > 0 && `: ${progress.done} of ${progress.total} done`}
+              </Badge>
+            )}
             {project && <ProjectChip project={project} testId="task-card-project" />}
             {task.priority && task.priority !== TASK_PRIORITY.NORMAL && (
               <Badge
