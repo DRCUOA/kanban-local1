@@ -44,6 +44,7 @@ import { bulkChange } from '@shared/bulk-edit';
 import { TASK_TYPE } from '@shared/constants';
 import rateLimit from 'express-rate-limit';
 import { prepareGoalPlan, runGoalPlan, GoalPlanRequestError } from './goal-plan';
+import { assessTask } from './goal-assess';
 import { polishDescription, PolishRequestError } from './description-polish';
 import { aiFailure } from './ai-errors';
 import { goalPlanOptionsSchema } from '@shared/goal-plan';
@@ -244,7 +245,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }),
   );
 
-  // --- AI assistant ("Make this a goal") ---------------------------------
+  // --- AI assistant ("Ask AI" on a task) ---------------------------------
 
   app.get(
     api.aiSettings.get.path,
@@ -274,7 +275,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }),
   );
 
-  // Each plan is a paid call, so a stuck key or a loop cannot run up the bill (GA-28).
+  // Each verdict or plan is a paid call, so a stuck key or a loop cannot run up
+  // the bill (GA-28). The two steps share the one allowance.
   const goalPlanLimit = rateLimit({
     windowMs: 60_000,
     limit: 10,
@@ -282,6 +284,26 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     legacyHeaders: false,
     message: { error: 'Too many planning requests. Wait a minute and try again.', status: 429 },
   });
+
+  app.post(
+    api.goalPlan.assess.path,
+    goalPlanLimit,
+    asyncHandler(async (req: Request, res: Response) => {
+      const id = parseIdParam(req.params.id, res);
+      if (id === null) return;
+      try {
+        res.json(await assessTask(id));
+      } catch (error) {
+        if (error instanceof GoalPlanRequestError) {
+          res.status(400).json({ error: error.message, status: 400 });
+          return;
+        }
+        logger.error('goal assessment failed:', error);
+        const failure = aiFailure(error);
+        res.status(failure.status).json(failure.body);
+      }
+    }),
+  );
 
   app.post(
     api.goalPlan.suggest.path,

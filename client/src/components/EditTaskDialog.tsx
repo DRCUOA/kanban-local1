@@ -25,9 +25,8 @@ import { EditTaskFormFields } from '@/components/EditTaskFormFields';
 import { EditTaskDialogActions } from '@/components/EditTaskDialogActions';
 import { CopyTaskJsonButton } from '@/components/CopyTaskJsonButton';
 import { ShareDialog } from '@/components/ShareDialog';
+import { AskAiDialog } from '@/components/AskAiDialog';
 import { GoalPlanDialog } from '@/components/GoalPlanDialog';
-import { useToast } from '@/hooks/use-toast';
-import { TASK_TYPE } from '@shared/constants';
 import 'react-day-picker/dist/style.css';
 
 export interface EditTaskDialogProps {
@@ -42,6 +41,10 @@ export function EditTaskDialog({ task, open, onOpenChange, onViewHistory }: Edit
   const { data: subStages } = useSubStages();
   const { form, onSubmit, saveAndContinue, takeSavedFields, handleDelete, isSaving } =
     useEditTaskForm({ task, open, onOpenChange });
+
+  // Read while rendering: react-hook-form only keeps `isDirty` up to date for
+  // a component that does. Read first in a click handler, it is still false.
+  const { isDirty } = form.formState;
 
   // Zen doing mode follows the form, not the saved task: the icon is the
   // project the form names now, and the view shows the description as it
@@ -73,32 +76,14 @@ export function EditTaskDialog({ task, open, onOpenChange, onViewHistory }: Edit
   // unsaved edits in this dialog are not included.
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [isPlanOpen, setIsPlanOpen] = useState(false);
-  const { toast } = useToast();
-
+  const [isAskOpen, setIsAskOpen] = useState(false);
   const [isSaveFirstOpen, setIsSaveFirstOpen] = useState(false);
 
-  /** Only a saved goal can be planned; `type` is the saved task's type. */
-  const openPlanner = (type: string | null | undefined) => {
-    if (type !== TASK_TYPE.GOAL) {
-      toast({
-        title: 'This task is not a goal yet',
-        description: 'Set Type to Goal and save, then press Make this a goal.',
-        variant: 'destructive',
-      });
-      return;
-    }
-    setIsPlanOpen(true);
-  };
-
-  // The plan is built from the saved task, so unsaved edits are saved first
-  // (GA-2), never ignored.
-  const makeGoal = () => {
-    if (!task) return;
-    if (form.formState.isDirty) {
-      setIsSaveFirstOpen(true);
-      return;
-    }
-    openPlanner(task.type);
+  // The AI reads the saved task, of any type (GA-1), so unsaved edits are
+  // saved first (GA-2), never ignored.
+  const askAi = () => {
+    if (isDirty) setIsSaveFirstOpen(true);
+    else setIsAskOpen(true);
   };
 
   return (
@@ -145,7 +130,7 @@ export function EditTaskDialog({ task, open, onOpenChange, onViewHistory }: Edit
                     }
                   : undefined
               }
-              onMakeGoal={task ? makeGoal : undefined}
+              onAskAi={task ? askAi : undefined}
               onDelete={handleDelete}
               onCancel={() => {
                 onOpenChange(false);
@@ -156,6 +141,18 @@ export function EditTaskDialog({ task, open, onOpenChange, onViewHistory }: Edit
         </Form>
       </DialogContent>
 
+      {task && (
+        <AskAiDialog
+          task={task}
+          open={isAskOpen}
+          onOpenChange={setIsAskOpen}
+          onBecameGoal={takeSavedFields}
+          onPlan={() => {
+            setIsAskOpen(false);
+            setIsPlanOpen(true);
+          }}
+        />
+      )}
       {task && (
         <GoalPlanDialog
           goal={task}
@@ -170,18 +167,18 @@ export function EditTaskDialog({ task, open, onOpenChange, onViewHistory }: Edit
           <AlertDialogHeader>
             <AlertDialogTitle>Save your changes first?</AlertDialogTitle>
             <AlertDialogDescription>
-              The AI plans from the saved task. Save your changes, then plan it.
+              The AI reads the saved task. Save your changes, then ask it.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                saveAndContinue((saved) => {
-                  openPlanner(saved.type);
+                saveAndContinue(() => {
+                  setIsAskOpen(true);
                 });
               }}
-              data-testid="button-save-and-plan"
+              data-testid="button-save-and-ask"
             >
               Save and continue
             </AlertDialogAction>

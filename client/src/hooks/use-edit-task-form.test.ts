@@ -44,6 +44,24 @@ describe('useEditTaskForm', () => {
     expect(result.current.form.formState.isDirty).toBe(false);
   });
 
+  it('takes the type Ask AI saved, so the next Save does not put the old one back (GA-7)', async () => {
+    const block = { ...task, type: 'building-block', goalTaskId: 9 } as Task;
+    const { result } = renderHook(() =>
+      useEditTaskForm({ task: block, open: true, onOpenChange: vi.fn() }),
+    );
+    act(() => {
+      result.current.takeSavedFields({ type: 'goal', goalTaskId: null });
+    });
+    expect(result.current.form.formState.isDirty).toBe(false);
+    act(() => {
+      result.current.saveAndContinue(vi.fn());
+    });
+    await waitFor(() => {
+      expect(updateMutate).toHaveBeenCalled();
+    });
+    expect(updateMutate.mock.calls[0]?.[0]).toMatchObject({ type: 'goal', goalTaskId: null });
+  });
+
   it('Save and continue saves, keeps the dialog open and hands on what was saved (GA-2)', async () => {
     updateMutate.mockImplementation((_: unknown, opts: { onSuccess: () => void }) => {
       opts.onSuccess();

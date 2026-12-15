@@ -142,6 +142,10 @@ So the AI can recommend three kinds of link:
 
 - Q-1 to Q-8 were not answered one by one. They are recorded as recommended in the reply of 15 Dec 2026 and are confirmed by the approval of this document.
 - The number of Railway instances was not checked. The stream in GA-27 keeps no state on the server, so it works with one instance or many.
+- Part 3: a task that is already a goal is assessed too, because GA-4 and Q-1 make no exception. It costs one short AI call before the planner opens.
+- Part 3: the related work named in section 4, step 2 comes with the board context in part 4 (GA-13 to GA-16).
+- Part 3: GA-27 is met for the verdict by a time limit (40 s, one retry) rather than a stream, as the answer ends before Cloudflare's limit.
+- Part 3: making a task a goal leaves its own predecessor and successor links stored, as a change of type by hand does; a goal does not use them.
 
 ## 9. Delivery
 

@@ -27,6 +27,7 @@ import {
   type ApplyGoalPlanResult,
   type GoalPlanSuggestion,
 } from './goal-plan';
+import type { GoalAssessment } from './goal-assessment';
 import { polishRequestSchema, type PolishResponse } from './description-polish';
 
 export const api = {
@@ -165,6 +166,15 @@ export const api = {
     },
   },
   goalPlan: {
+    /** Ask the AI assistant whether a saved task, of any type, merits being a goal. Nothing is saved. */
+    assess: {
+      method: 'POST' as const,
+      path: '/api/tasks/:id/goal-assessment',
+      responses: {
+        200: z.custom<GoalAssessment>(),
+        400: z.object({ error: z.string(), status: z.number() }),
+      },
+    },
     /**
      * Ask the AI assistant to break a saved goal into building-blocks. Nothing
      * is saved. A request the user can fix is a JSON 400; otherwise the 200 is

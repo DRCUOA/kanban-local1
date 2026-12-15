@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { EFFORT_MAX, EFFORT_MIN } from './constants';
 
 /**
- * "Make this a goal": an LLM turns a goal task into a sharper goal statement
+ * The planning step of "Ask AI": an LLM turns a goal task into a sharper goal statement
  * and a chronologically ordered set of building-blocks, which the user edits
  * and saves into the app's own model (type, goal link, dependencies).
  */

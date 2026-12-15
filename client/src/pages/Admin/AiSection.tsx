@@ -17,7 +17,7 @@ import { useAiSettings, useUpdateAiSettings } from '@/hooks/use-goal-plan';
 const SOURCE_LABEL: Record<AiSettingsResponse['keySource'], string> = {
   admin: 'Using the key saved here',
   env: 'Using OPENAI_API_KEY from the server environment; a key saved here takes over from it',
-  none: 'No key set: “Make this a goal” and Polish will not work until one is added',
+  none: 'No key set: “Ask AI” and Polish will not work until one is added',
   unreadable:
     'A key was saved but can no longer be decrypted (the server secret changed). Enter it again',
 };
@@ -74,7 +74,7 @@ function ModelSelect({
 }
 
 /**
- * Admin card for the AI assistant: which OpenAI models “Make this a goal” and
+ * Admin card for the AI assistant: which OpenAI models “Ask AI” and
  * Polish (on the task description) use, and the API key. Models are GPT-5 or later only; with a key set, the list is
  * what that key can call. The key is write-only: checked with OpenAI before it
  * is saved, stored encrypted, and only its last four characters come back.
@@ -107,8 +107,8 @@ export function AiSection() {
         <div>
           <h2 className="text-base font-semibold">AI assistant</h2>
           <p className="text-[10px] text-muted-foreground">
-            Powers “Make this a goal” and Polish on the task form. Calls OpenAI with the goal’s
-            details, or with the description being polished.
+            Powers “Ask AI” and Polish on the task form. Calls OpenAI with the goal’s details, or
+            with the description being polished.
           </p>
         </div>
       </div>
@@ -120,7 +120,7 @@ export function AiSection() {
           <div className="space-y-2">
             <ModelSelect
               id="ai-model"
-              label="Model for “Make this a goal”"
+              label="Model for “Ask AI”"
               value={settings.model}
               settings={settings}
               disabled={update.isPending}

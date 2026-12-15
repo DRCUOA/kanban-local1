@@ -91,6 +91,10 @@ vi.mock('./goal-plan', async (importOriginal) => {
   };
 });
 
+const mockAssess = vi.hoisted(() => vi.fn());
+vi.mock('./goal-assess', () => ({ assessTask: mockAssess }));
+
+import { GoalPlanRequestError } from './goal-plan';
 import { createApp } from './app';
 import { serveOnLoopback, closeServer } from './test-support/loopback';
 import { api } from '@shared/routes';
@@ -573,6 +577,35 @@ describe('Task routes', () => {
   });
 
   // ---- AI goal plan ----
+
+  describe('POST /api/tasks/:id/goal-assessment', () => {
+    it('returns the verdict and the reason (GA-4)', async () => {
+      const verdict = { verdict: 'single-task', reason: 'One call.' };
+      mockAssess.mockResolvedValue(verdict);
+      const res = await request(app).post('/api/tasks/1/goal-assessment');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(verdict);
+      expect(mockAssess).toHaveBeenCalledWith(1);
+    });
+
+    it('answers 400 for what the user can fix and 503 for an AI failure', async () => {
+      mockAssess.mockRejectedValueOnce(new GoalPlanRequestError('Task not found'));
+      const missing = await request(app).post('/api/tasks/9/goal-assessment');
+      expect(missing.status).toBe(400);
+      expect(missing.body.error).toBe('Task not found');
+      mockAssess.mockRejectedValueOnce(new Error('quota exceeded'));
+      const failed = await request(app).post('/api/tasks/1/goal-assessment');
+      expect(failed.status).toBe(503);
+      expect(failed.body.error).toMatch(/quota exceeded/);
+    });
+
+    it('shares the 10 a minute with planning (GA-28)', async () => {
+      mockAssess.mockResolvedValue({ verdict: 'goal', reason: 'r' });
+      for (let i = 0; i < 10; i++) await request(app).post('/api/tasks/1/goal-assessment');
+      const limited = await request(app).post('/api/tasks/1/goal-plan');
+      expect(limited.status).toBe(429);
+    });
+  });
 
   describe('POST /api/tasks/:id/goal-plan', () => {
     it('refuses a task that is not a goal before calling the AI', async () => {
