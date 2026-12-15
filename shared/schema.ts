@@ -184,7 +184,7 @@ export const tasks = pgTable('tasks', {
   // cleared by Restore. Only "Delete forever" removes the row.
   deletedAt: timestamp('deleted_at'),
   // When the task was first opened. Null = new: mail turned it into a task
-  // and nobody has opened it yet (the landing page's NEW TASKS row). Every
+  // and nobody has opened it yet (the board's inbox). Every
   // other way in stamps it at creation, since whoever made the task has seen
   // it. Set by POST /api/tasks/:id/viewed, never by a task write.
   viewedAt: timestamp('viewed_at').defaultNow(),

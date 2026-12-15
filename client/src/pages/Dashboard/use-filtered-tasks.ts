@@ -21,7 +21,7 @@ export interface UseFilteredTasksOptions {
   /** In focus mode, detail view shows only high/critical incomplete tasks; summary keeps the in-progress + next-backlog slice. */
   viewMode: 'detail' | 'summary';
   stages: Stage[];
-  /** What the landing page chose: projects, goals, owners (EPIC-06) and stages. */
+  /** What the filter bar chose: projects and goals. */
   boardFilters?: BoardFilters;
 }
 
@@ -55,7 +55,7 @@ export function useFilteredTasks({
       return match ? [match] : [];
     }
 
-    // The landing page's rows and the search box narrow the board together:
+    // The filter bar and the search box narrow the board together:
     // each one is a condition, not a mode that replaces the others.
     let filtered =
       tasks?.filter(

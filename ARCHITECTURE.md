@@ -94,13 +94,12 @@ App
 │           ├── Toaster
 │           └── ProjectScopeProvider (project scope: localStorage + ?project=)
 │             └── Router (wouter)
-│               ├── Landing (/) — inbox, then the board's filters (the only place they are set)
-│               │   ├── LandingInbox
-│               │   └── FilterRow × Project, Goal, Owner, Stage
-│               ├── Dashboard (/board)
-│               │   ├── DashboardHeader (no filters: search, Goals, More)
+│               ├── Dashboard (/, and /board for older links)
+│               │   ├── DashboardHeader (search, inbox, Goals, More)
+│               │   │   ├── InboxButton → InboxList
 │               │   │   ├── FocusModeToggle
 │               │   │   └── MoreActionsMenu
+│               │   ├── BoardFilterBar (Project and Goal: the only place the board is filtered)
 │               │   ├── DashboardContent
 │               │   │   └── KanbanBoard
 │               │   │       ├── KanbanColumnContent

@@ -100,7 +100,7 @@ export const api = {
         404: z.object({ message: z.string() }),
       },
     },
-    /** Marks a task seen: it stops counting as new (the landing page's NEW TASKS row). */
+    /** Marks a task seen: it stops counting as new (the board's inbox). */
     viewed: {
       method: 'POST' as const,
       path: '/api/tasks/:id/viewed',

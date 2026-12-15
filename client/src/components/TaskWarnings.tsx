@@ -75,11 +75,11 @@ const TONE_ACTIVE_CLASS: Record<WarningTone, string> = {
  * (overdue red, high-priority gold, info blue). The name, the count and the
  * full sentence are the icon's hover text and its accessible name.
  *
- * They say what is wrong; they do not filter, since the landing page is the
- * only place the board is filtered. Pressing an icon opens it to name what it
+ * They say what is wrong; they do not filter: the filter bar beside them
+ * does that. Pressing an icon opens it to name what it
  * counts, which is how a phone, with no hover, gets the text; pressing it
- * again closes it. Counts are taken from the whole board, not from what the
- * filters leave.
+ * again closes it. Counts are taken from the tasks it is given, not from
+ * what the goal filter leaves.
  */
 export function TaskWarnings({ tasks, className }: TaskWarningsProps) {
   const { data: stages = [] } = useStages();

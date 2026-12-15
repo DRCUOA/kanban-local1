@@ -249,10 +249,10 @@ export const DEFAULT_PROJECT_COLOR = '#6366F1';
 // --- Client Routes ---
 
 export const ROUTES = {
-  /** The landing page: choose what the board shows, then GO. */
-  HOME: '/',
   /** The board. */
-  DASHBOARD: '/board',
+  DASHBOARD: '/',
+  /** Where the board lived while `/` was a landing page; kept so saved links open it. */
+  DASHBOARD_ALIAS: '/board',
   ADMIN: '/admin',
   ARCHIVE: '/archive',
   FILING: '/filing',

@@ -52,8 +52,8 @@ export interface MoreActionsMenuProps {
 
 /**
  * Everything that changes how the board is *viewed*, plus the board-level
- * actions. It holds no filters: what the board shows is chosen on the
- * landing page. From the tablet breakpoint it lives in the header; on a phone
+ * actions. It holds no filters: those are in the strip above
+ * the board. From the tablet breakpoint it lives in the header; on a phone
  * it sits in the bottom nav. The panel opens centred on a phone and hangs
  * from the button from the tablet breakpoint (see MenuPanel).
  */
@@ -162,8 +162,7 @@ export function MoreActionsMenu({
           )}
           {boardLayout === 'vertical' ? 'Horiz' : 'Vert'}
         </button>
-        {/* Orders cards by owner instead of by due date (EPIC-06 OWN-R33);
-            whose work the board shows is the landing page's Owner row. */}
+        {/* Orders cards by owner instead of by due date (EPIC-06 OWN-R33). */}
         <button
           className={toggleRow(sortByOwner)}
           aria-pressed={sortByOwner}

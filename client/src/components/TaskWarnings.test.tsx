@@ -167,7 +167,7 @@ describe('TaskWarnings (icons)', () => {
       expect(screen.queryByTestId('task-warning-in-progress-label')).toBeNull();
     });
 
-    it('says what it counts without offering to filter: the landing page does that', () => {
+    it('says what it counts without offering to filter: the filter bar does that', () => {
       render(<TaskWarnings tasks={manyInProgress} />);
       const label = screen.getByTestId('task-warning-in-progress').getAttribute('aria-label');
       expect(label).toContain('4 tasks in progress');
