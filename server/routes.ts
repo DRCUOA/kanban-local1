@@ -43,10 +43,11 @@ import { goalLinkError, normaliseGoalLink } from '@shared/task-goal';
 import { bulkChange } from '@shared/bulk-edit';
 import { TASK_TYPE } from '@shared/constants';
 import rateLimit from 'express-rate-limit';
-import { suggestGoalPlan, GoalPlanRequestError } from './goal-plan';
+import { prepareGoalPlan, runGoalPlan, GoalPlanRequestError } from './goal-plan';
 import { polishDescription, PolishRequestError } from './description-polish';
 import { aiFailure } from './ai-errors';
 import { goalPlanOptionsSchema } from '@shared/goal-plan';
+import { sendGoalPlanStream } from './goal-plan-stream';
 import { getAiSettings, updateAiSettings, SettingsRequestError } from './settings';
 import { registerGmailPubSubWebhook, GMAIL_PUBSUB_WEBHOOK_PATH } from './webhooks/gmail-pubsub';
 import { registerInboxRoute } from './inbox/route';
@@ -289,17 +290,23 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const id = parseIdParam(req.params.id, res);
       if (id === null) return;
       const options = parseOrThrow(goalPlanOptionsSchema, req.body ?? {});
+      // What the user can fix is a plain 400, before the stream starts.
+      let prepared: Awaited<ReturnType<typeof prepareGoalPlan>>;
       try {
-        res.json(await suggestGoalPlan(id, options));
+        prepared = await prepareGoalPlan(id);
       } catch (error) {
         if (error instanceof GoalPlanRequestError) {
           res.status(400).json({ error: error.message, status: 400 });
           return;
         }
-        logger.error('goal-plan suggestion failed:', error);
-        const failure = aiFailure(error);
-        res.status(failure.status).json(failure.body);
+        throw error;
       }
+
+      // Then a stream with progress every few seconds, so Cloudflare does not
+      // end a long plan (GA-27).
+      await sendGoalPlanStream(res, (signal) => runGoalPlan(prepared, options, signal), {
+        goalId: id,
+      });
     }),
   );
 

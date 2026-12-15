@@ -165,7 +165,12 @@ export const api = {
     },
   },
   goalPlan: {
-    /** Ask the AI assistant to break a saved goal into building-blocks. Nothing is saved. */
+    /**
+     * Ask the AI assistant to break a saved goal into building-blocks. Nothing
+     * is saved. A request the user can fix is a JSON 400; otherwise the 200 is
+     * a `text/event-stream` of `progress` events ending in one `result`
+     * (the suggestion) or `error` (`GoalPlanStreamEvent`).
+     */
     suggest: {
       method: 'POST' as const,
       path: '/api/tasks/:id/goal-plan',

@@ -11,6 +11,8 @@ import {
   buildGoalPlanUserPrompt,
   descriptionToPlainText,
   normaliseGoalPlan,
+  formatSse,
+  parseSse,
   type GoalPlanSuggestion,
 } from './goal-plan';
 
@@ -176,5 +178,32 @@ describe('contacts', () => {
       '- **Waikato District Council**: Building consent. phone 0800 492 452, [website](https://www.waikatodistrict.govt.nz/)',
     );
     expect(contactsToMarkdown([])).toBe('');
+  });
+});
+
+describe('formatSse / parseSse (GA-27)', () => {
+  const result = {
+    event: 'result' as const,
+    data: { goal: { title: 'T', description: 'line one\nline two' }, subtasks: [] },
+  };
+
+  it('round-trips events, keeping an incomplete tail for the next chunk', () => {
+    const text = formatSse({ event: 'progress', data: { elapsedMs: 0 } }) + formatSse(result);
+    const cut = text.length - 5;
+    const first = parseSse(text.slice(0, cut));
+    expect(first.events).toEqual([{ event: 'progress', data: { elapsedMs: 0 } }]);
+    const second = parseSse(first.rest + text.slice(cut));
+    expect(second.events).toEqual([result]);
+    expect(second.rest).toBe('');
+  });
+
+  it('skips comments and events it does not know', () => {
+    const text = ': keep-alive\n\nevent: other\ndata: {}\n\n' + formatSse(result);
+    expect(parseSse(text).events).toEqual([result]);
+  });
+
+  it('reads CRLF framing', () => {
+    const text = formatSse(result).replace(/\n/g, '\r\n');
+    expect(parseSse(text).events).toEqual([result]);
   });
 });

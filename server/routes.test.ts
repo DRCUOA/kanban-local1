@@ -73,11 +73,30 @@ const mockPolish = vi.hoisted(() => ({
 }));
 vi.mock('./description-polish', () => mockPolish);
 
+// The goal planner's AI call, stubbed. `prepared` set = the checks pass with
+// it; unset = the real checks run against mockStorage.
+const goalPlanStub = vi.hoisted(() => ({
+  prepared: undefined as unknown,
+  run: vi.fn(),
+}));
+vi.mock('./goal-plan', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./goal-plan')>();
+  return {
+    ...actual,
+    prepareGoalPlan: (id: number) =>
+      goalPlanStub.prepared !== undefined
+        ? Promise.resolve(goalPlanStub.prepared)
+        : actual.prepareGoalPlan(id),
+    runGoalPlan: (...args: unknown[]) => goalPlanStub.run(...args) as unknown,
+  };
+});
+
 import { createApp } from './app';
 import { serveOnLoopback, closeServer } from './test-support/loopback';
 import { api } from '@shared/routes';
 import { EXPORT_FORMAT_VERSION, EXPORT_GENERATOR, taskExportBundleSchema } from '@shared/export';
 import { ATTACHMENT_MAX_BYTES } from '@shared/attachments';
+import { parseSse } from '@shared/goal-plan';
 
 // ---------------------------------------------------------------------------
 // Fixture helpers
@@ -573,6 +592,41 @@ describe('Task routes', () => {
       mockStorage.getTaskById.mockResolvedValue(undefined);
       const res = await request(app).post('/api/tasks/9/goal-plan');
       expect(res.status).toBe(400);
+    });
+
+    describe('streamed answer (GA-27)', () => {
+      const plan = {
+        goal: { title: 'Shed', description: 'Stands.' },
+        subtasks: [],
+      };
+      beforeEach(() => {
+        goalPlanStub.prepared = { goalId: 1, ctx: {}, apiKey: 'k', model: 'm' };
+      });
+      afterEach(() => {
+        goalPlanStub.prepared = undefined;
+      });
+
+      it('answers an event stream: progress at once, then the plan', async () => {
+        goalPlanStub.run.mockResolvedValue(plan);
+        const res = await request(app).post('/api/tasks/1/goal-plan').send({ how: true });
+        expect(res.status).toBe(200);
+        expect(res.headers['content-type']).toMatch(/^text\/event-stream/);
+        expect(res.headers['cache-control']).toMatch(/no-transform/);
+        const parsed = parseSse(res.text);
+        expect(parsed.events[0]?.event).toBe('progress');
+        expect(parsed.events.at(-1)).toEqual({ event: 'result', data: plan });
+        expect(goalPlanStub.run.mock.calls[0]?.[1]).toEqual({ how: true, whoWhere: false });
+      });
+
+      it('ends the stream with an error event carrying the provider message', async () => {
+        goalPlanStub.run.mockRejectedValue(new Error('model not found'));
+        const res = await request(app).post('/api/tasks/1/goal-plan');
+        expect(res.status).toBe(200);
+        expect(parseSse(res.text).events.at(-1)).toEqual({
+          event: 'error',
+          data: { error: 'The AI request failed: model not found', status: 503 },
+        });
+      });
     });
 
     it('allows 10 planning requests a minute, then answers 429 (GA-28)', async () => {
