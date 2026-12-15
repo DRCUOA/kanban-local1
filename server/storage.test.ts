@@ -82,8 +82,8 @@ class MemStorage implements IStorage {
     await Promise.resolve();
   }
 
-  async applyGoalPlan(): Promise<{ created: Record<string, number> }> {
-    return Promise.resolve({ created: {} });
+  async applyGoalPlan(): Promise<{ created: Record<string, number>; adopted: number[] }> {
+    return Promise.resolve({ created: {}, adopted: [] });
   }
 
   async bulkUpdateTasks(): Promise<number> {

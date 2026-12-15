@@ -26,6 +26,7 @@ import {
   taskDependencies,
 } from '@shared/schema';
 import type { ApplyGoalPlan, ApplyGoalPlanResult } from '@shared/goal-plan';
+import { GOAL_LINK, linkProblem } from '@shared/goal-links';
 import {
   applyDependencySet,
   dependencySetError,
@@ -266,14 +267,40 @@ export class DatabaseStorage implements IStorage {
       const keys = new Set(plan.subtasks.map((st) => st.key));
       if (keys.size !== plan.subtasks.length)
         throw new DependencyRuleError('Duplicate sub-task keys');
-      const existingBlocks = new Set(
-        (
-          await tx
-            .select({ id: tasks.id })
-            .from(tasks)
-            .where(and(eq(tasks.goalTaskId, goalId), isNull(tasks.deletedAt)))
-        ).map((r) => r.id),
-      );
+      const liveTask = async (id: number): Promise<Task> => {
+        const [task] = await tx
+          .select()
+          .from(tasks)
+          .where(and(eq(tasks.id, id), isNull(tasks.deletedAt), eq(tasks.archived, false)));
+        if (!task) throw new DependencyRuleError(`#${id} is no longer on the board`);
+        return task;
+      };
+
+      const adopted: number[] = [];
+      for (const { taskId, fromGoalId } of plan.adopt) {
+        const task = await liveTask(taskId);
+        const name = `#${taskId} ${task.title}`;
+        const problem = linkProblem(GOAL_LINK.ADOPT, task, goal);
+        if (problem) throw new DependencyRuleError(`${name} cannot be adopted: ${problem}`);
+        // Only a move the operator agreed to, checked in the write itself so a
+        // change since then cannot slip between (GA-15a).
+        const moved = await tx
+          .update(tasks)
+          .set({ type: TASK_TYPE.BUILDING_BLOCK, goalTaskId: goalId, updatedAt: new Date() })
+          .where(
+            and(
+              eq(tasks.id, taskId),
+              fromGoalId === null ? isNull(tasks.goalTaskId) : eq(tasks.goalTaskId, fromGoalId),
+            ),
+          )
+          .returning({ id: tasks.id });
+        if (moved.length === 0) {
+          throw new DependencyRuleError(
+            `${name} belongs to a different goal than when you chose it. Choose it again to confirm the move`,
+          );
+        }
+        adopted.push(taskId);
+      }
 
       const created: Record<string, number> = {};
       for (const sub of plan.subtasks) {
@@ -298,8 +325,12 @@ export class DatabaseStorage implements IStorage {
           let predecessorId: number | undefined;
           if (dep.startsWith('#')) {
             predecessorId = Number(dep.slice(1));
-            if (!existingBlocks.has(predecessorId)) {
-              throw new DependencyRuleError(`${dep} is not a building-block of this goal`);
+            if (!Number.isInteger(predecessorId)) {
+              throw new DependencyRuleError(`"${dep}" is not a task`);
+            }
+            const problem = linkProblem(GOAL_LINK.WAIT_FOR, await liveTask(predecessorId), goal);
+            if (problem) {
+              throw new DependencyRuleError(`"${sub.title}" cannot wait for ${dep}: ${problem}`);
             }
           } else {
             predecessorId = created[dep];
@@ -316,7 +347,7 @@ export class DatabaseStorage implements IStorage {
       for (const edge of edges) {
         await tx.insert(taskDependencies).values(edge).onConflictDoNothing();
       }
-      return { created };
+      return { created, adopted };
     });
   }
 

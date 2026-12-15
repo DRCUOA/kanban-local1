@@ -143,9 +143,13 @@ So the AI can recommend three kinds of link:
 - Q-1 to Q-8 were not answered one by one. They are recorded as recommended in the reply of 15 Dec 2026 and are confirmed by the approval of this document.
 - The number of Railway instances was not checked. The stream in GA-27 keeps no state on the server, so it works with one instance or many.
 - Part 3: a task that is already a goal is assessed too, because GA-4 and Q-1 make no exception. It costs one short AI call before the planner opens.
-- Part 3: the related work named in section 4, step 2 comes with the board context in part 4 (GA-13 to GA-16).
+- Part 3: the related work named in section 4, step 2 came with the board context in part 4 (GA-13 to GA-16): the verdict lists it and marks a probable duplicate.
 - Part 3: GA-27 is met for the verdict by a time limit (40 s, one retry) rather than a stream, as the answer ends before Cloudflare's limit.
 - Part 3: making a task a goal leaves its own predecessor and successor links stored, as a change of type by hand does; a goal does not use them.
+- Part 4: the maximum of 7 counts new blocks. Adopted tasks are extra. If the AI sends more than 7, the app keeps the first 7 and says how many it left out.
+- Part 4: a goal with a project can only **Note** a task with no project, because of the project rule in section 3. The planner shows any other suggestion for it as not allowed, with the reason.
+- Part 4: a **Wait for** on a task outside the goal is stored and shows on the task, but the goal's own schedule and critical path use only the goal's blocks, so they do not count it.
+- Part 4: links are tick boxes: ticked is accepted. An allowed link starts ticked, as a new block does, except a move out of another goal, which needs its own yes. The operator can edit a block's words after saving to change a note.
 
 ## 9. Delivery
 

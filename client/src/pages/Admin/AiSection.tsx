@@ -107,8 +107,9 @@ export function AiSection() {
         <div>
           <h2 className="text-base font-semibold">AI assistant</h2>
           <p className="text-[10px] text-muted-foreground">
-            Powers “Ask AI” and Polish on the task form. Calls OpenAI with the goal’s details, or
-            with the description being polished.
+            Powers “Ask AI” and Polish on the task form. Calls OpenAI with the task’s details and
+            the titles of open tasks in its project or in no project, or with the description being
+            polished.
           </p>
         </div>
       </div>

@@ -82,6 +82,10 @@ export function AskAiDialog({
   };
 
   const answer = assess.data;
+  const related = (answer?.related ?? []).map((r) => ({
+    ...r,
+    title: tasks.find((t) => t.id === r.taskId)?.title ?? '',
+  }));
   const merits = answer?.verdict === GOAL_VERDICT.GOAL;
   const goalLabel = isGoal
     ? merits
@@ -134,6 +138,22 @@ export function AskAiDialog({
                   To make the wording clearer instead, use the Polish button (the sparkles) on the
                   description.
                 </p>
+              )}
+              {related.length > 0 && (
+                <div
+                  className="space-y-1 rounded-md border p-2 text-xs"
+                  data-testid="ask-ai-related"
+                >
+                  <p className="font-medium">Already on the board</p>
+                  <ul className="space-y-1">
+                    {related.map((r) => (
+                      <li key={r.taskId}>
+                        {r.duplicate && <strong>Possible duplicate: </strong>}#{r.taskId} {r.title}
+                        {r.reason && <span className="text-muted-foreground"> {r.reason}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
               {parentId != null && (
                 <p className="rounded-md border p-2 text-xs" data-testid="ask-ai-leaves-goal">
