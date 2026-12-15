@@ -273,8 +273,18 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }),
   );
 
+  // Each plan is a paid call, so a stuck key or a loop cannot run up the bill (GA-28).
+  const goalPlanLimit = rateLimit({
+    windowMs: 60_000,
+    limit: 10,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many planning requests. Wait a minute and try again.', status: 429 },
+  });
+
   app.post(
     api.goalPlan.suggest.path,
+    goalPlanLimit,
     asyncHandler(async (req: Request, res: Response) => {
       const id = parseIdParam(req.params.id, res);
       if (id === null) return;

@@ -72,6 +72,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Import accepts both the new envelope and legacy bare-array export files.
 
 ### Fixed
+- **"Make this a goal" fixes, part 1** (requirements in `docs/goal-ai-requirements.md`):
+  - Applying the AI's goal wording no longer gets undone by the next Save of the Edit Task form: the form now shows the new title and description at once.
+  - The goal's old description is kept, whole, below the new wording under "Earlier description", instead of being replaced by plain text. Formatting, links and attached files stay.
+  - Closing the planner or pressing Plan again with unsaved suggestions now asks first.
+  - Saving a suggestion that waits for an unsaved one saves that one too, and says so, instead of quietly dropping the link.
+  - With unsaved edits on the task, Make this a goal offers **Save and continue** instead of refusing.
+  - The Create Task form no longer shows a Make this a goal button that could only show an error.
+  - `POST /api/tasks/:id/goal-plan` is limited to 10 requests a minute (429 after that), as Polish is to 20.
 - **A failed AI request now says why** instead of "Failed to execute 'text' on 'Response': body stream already read". This happened in Polish and could happen in "Make this a goal" or when checking a new key in Admin.
   - **Cause:** the server answered 502, and Cloudflare, in front of production, replaces an origin's 502 with its own HTML page. The API helper (`lib/api.ts`) then called `json()` on that page, which failed and used up the body, so its `text()` fallback could never work.
   - **Client fix:** the helper now reads a failed response's body once and shows the server's JSON `error`, else plain text, else "The server answered 502". It never shows a proxy's HTML page.

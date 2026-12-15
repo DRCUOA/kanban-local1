@@ -10,6 +10,16 @@ import { useZenDoing } from '@/hooks/use-zen-doing';
 import { ZenDoingButton } from '@/components/zen/ZenDoingButton';
 import { ZenDoingView } from '@/components/zen/ZenDoingView';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Form } from '@/components/ui/form';
 import { EditTaskFormFields } from '@/components/EditTaskFormFields';
 import { EditTaskDialogActions } from '@/components/EditTaskDialogActions';
@@ -30,7 +40,8 @@ export interface EditTaskDialogProps {
 export function EditTaskDialog({ task, open, onOpenChange, onViewHistory }: EditTaskDialogProps) {
   const { data: stages = [] } = useStages();
   const { data: subStages } = useSubStages();
-  const { form, onSubmit, handleDelete, isSaving } = useEditTaskForm({ task, open, onOpenChange });
+  const { form, onSubmit, saveAndContinue, takeSavedFields, handleDelete, isSaving } =
+    useEditTaskForm({ task, open, onOpenChange });
 
   // Zen doing mode follows the form, not the saved task: the icon is the
   // project the form names now, and the view shows the description as it
@@ -64,19 +75,11 @@ export function EditTaskDialog({ task, open, onOpenChange, onViewHistory }: Edit
   const [isPlanOpen, setIsPlanOpen] = useState(false);
   const { toast } = useToast();
 
-  // Checked here, before any request: the plan is built from the saved task,
-  // so unsaved edits would be ignored, and only a goal has building-blocks.
-  const makeGoal = () => {
-    if (!task) return;
-    if (form.formState.isDirty) {
-      toast({
-        title: 'Save your changes first',
-        description: 'The AI plans from the saved task. Save, then press Make this a goal.',
-        variant: 'destructive',
-      });
-      return;
-    }
-    if (task.type !== TASK_TYPE.GOAL) {
+  const [isSaveFirstOpen, setIsSaveFirstOpen] = useState(false);
+
+  /** Only a saved goal can be planned; `type` is the saved task's type. */
+  const openPlanner = (type: string | null | undefined) => {
+    if (type !== TASK_TYPE.GOAL) {
       toast({
         title: 'This task is not a goal yet',
         description: 'Set Type to Goal and save, then press Make this a goal.',
@@ -85,6 +88,17 @@ export function EditTaskDialog({ task, open, onOpenChange, onViewHistory }: Edit
       return;
     }
     setIsPlanOpen(true);
+  };
+
+  // The plan is built from the saved task, so unsaved edits are saved first
+  // (GA-2), never ignored.
+  const makeGoal = () => {
+    if (!task) return;
+    if (form.formState.isDirty) {
+      setIsSaveFirstOpen(true);
+      return;
+    }
+    openPlanner(task.type);
   };
 
   return (
@@ -142,7 +156,38 @@ export function EditTaskDialog({ task, open, onOpenChange, onViewHistory }: Edit
         </Form>
       </DialogContent>
 
-      {task && <GoalPlanDialog goal={task} open={isPlanOpen} onOpenChange={setIsPlanOpen} />}
+      {task && (
+        <GoalPlanDialog
+          goal={task}
+          open={isPlanOpen}
+          onOpenChange={setIsPlanOpen}
+          onGoalWordingApplied={takeSavedFields}
+        />
+      )}
+
+      <AlertDialog open={isSaveFirstOpen} onOpenChange={setIsSaveFirstOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Save your changes first?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The AI plans from the saved task. Save your changes, then plan it.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                saveAndContinue((saved) => {
+                  openPlanner(saved.type);
+                });
+              }}
+              data-testid="button-save-and-plan"
+            >
+              Save and continue
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <ShareDialog
         source={savedTask ? { type: 'tasks', tasks: [savedTask], stages } : null}
