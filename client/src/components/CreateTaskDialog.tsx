@@ -38,7 +38,7 @@ import { RichTextEditor } from '@/components/RichTextEditor';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Plus, Sparkles, X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import { useEffect, useState } from 'react';
@@ -385,25 +385,6 @@ export function CreateTaskDialog({ iconOnly = false }: CreateTaskDialogProps) {
             <div className="flex-1" />
 
             <div className="flex flex-col gap-3 pt-4 pb-safe-bottom sticky bottom-0 bg-background">
-              {/* Offered here so it can be found, but a plan needs a saved goal:
-                  the check runs before any request is made. */}
-              <Button
-                type="button"
-                variant="outline"
-                className="h-12 rounded-md border-primary/50 text-primary"
-                onClick={() => {
-                  toast({
-                    title: 'Save the task first',
-                    description:
-                      'Set Type to Goal and create the task, then open it and press Make this a goal.',
-                    variant: 'destructive',
-                  });
-                }}
-                data-testid="button-make-goal-unsaved"
-              >
-                <Sparkles className="h-4 w-4 mr-2" />
-                Make this a goal
-              </Button>
               <div className="flex gap-3">
                 <Button
                   type="button"

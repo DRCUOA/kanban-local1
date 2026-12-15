@@ -17,6 +17,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -24,6 +34,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useTasks } from '@/hooks/use-tasks';
 import { useApplyGoalPlan, useSuggestGoalPlan } from '@/hooks/use-goal-plan';
 import { cn } from '@/lib/utils';
+import { goalDescriptionWithWording, rowsToSave } from '@/lib/goal-plan-save';
 
 interface Row {
   key: string;
@@ -57,24 +68,32 @@ const toRows = (plan: GoalPlanSuggestion): Row[] =>
  * suggested goal wording is applied only if ticked.
  */
 export function GoalPlanDialog({
-  goal,
+  goal: openedGoal,
   open,
   onOpenChange,
+  onGoalWordingApplied,
 }: {
   goal: Task;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The goal's title and description as saved, after its AI wording is applied. */
+  onGoalWordingApplied?: (fields: { title: string; description: string }) => void;
 }) {
   const { toast } = useToast();
   const suggest = useSuggestGoalPlan();
   const apply = useApplyGoalPlan();
   const { data: tasks = [] } = useTasks();
+  // The goal as saved now: the prop is the task as the form first opened it.
+  const goal = tasks.find((t) => t.id === openedGoal.id) ?? openedGoal;
+  /** What waits for "Discard the plan?": closing, or planning again. */
+  const [confirmDiscard, setConfirmDiscard] = useState<'close' | 'replan' | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [goalDraft, setGoalDraft] = useState<GoalDraft | null>(null);
 
   const [options, setOptions] = useState<GoalPlanOptions>({ how: false, whoWhere: false });
 
   const run = () => {
+    setConfirmDiscard(null);
     setRows([]);
     setGoalDraft(null);
     suggest.mutate(
@@ -95,7 +114,7 @@ export function GoalPlanDialog({
     setGoalDraft(null);
     setOptions({ how: false, whoWhere: false });
     suggest.reset();
-  }, [open, goal.id]);
+  }, [open, openedGoal.id]);
 
   const patch = (key: string, change: Partial<Row>) => {
     setRows((current) => current.map((r) => (r.key === key ? { ...r, ...change } : r)));
@@ -111,19 +130,26 @@ export function GoalPlanDialog({
     return r ? `${i + 1}. ${r.title}` : dep;
   };
 
-  /** Saves `keys` (unsaved rows only), plus the goal wording if ticked and not yet applied. */
+  /**
+   * Saves `keys` (unsaved rows only) with every unsaved row they wait for, so
+   * no dependency is dropped (GA-20), plus the goal wording if ticked and not
+   * yet applied.
+   */
   const save = (keys: string[]) => {
-    const chosen = rows.filter((r) => keys.includes(r.key) && r.savedId === undefined);
-    const chosenKeys = new Set(chosen.map((r) => r.key));
+    const { rows: chosen, added } = rowsToSave(rows, keys);
     const savedIdOf = new Map(
       rows.filter((r) => r.savedId !== undefined).map((r) => [r.key, r.savedId]),
     );
-    let dropped = 0;
+    const wording =
+      goalDraft?.apply && !goalDraft.applied && goalDraft.title.trim()
+        ? {
+            title: goalDraft.title.trim(),
+            // The new wording first; the description the goal had stays below it (GA-23).
+            description: goalDescriptionWithWording(goalDraft.description, goal.description),
+          }
+        : undefined;
     const plan: ApplyGoalPlan = {
-      goal:
-        goalDraft?.apply && !goalDraft.applied && goalDraft.title.trim()
-          ? { title: goalDraft.title.trim(), description: goalDraft.description }
-          : undefined,
+      goal: wording,
       subtasks: chosen.map((r) => ({
         key: r.key,
         title: r.title.trim(),
@@ -132,14 +158,11 @@ export function GoalPlanDialog({
           .filter(Boolean)
           .join('\n\n'),
         effort: r.effort,
-        // A dependency on a row saved earlier becomes a link to that task; one
-        // on a row that is not being saved now cannot be kept.
+        // A row saved earlier is a real task now, so the link goes to its id.
         dependsOn: r.dependsOn.flatMap((d) => {
-          if (d.startsWith('#') || chosenKeys.has(d)) return [d];
+          if (d.startsWith('#')) return [d];
           const id = savedIdOf.get(d);
-          if (id !== undefined) return [`#${id}`];
-          dropped += 1;
-          return [];
+          return [id !== undefined ? `#${id}` : d];
         }),
       })),
     };
@@ -151,6 +174,7 @@ export function GoalPlanDialog({
       toast({ description: 'Nothing new to save.' });
       return;
     }
+    const position = (key: string) => rows.findIndex((r) => r.key === key) + 1;
     apply.mutate(
       { goalId: goal.id, plan },
       {
@@ -158,13 +182,16 @@ export function GoalPlanDialog({
           setRows((current) =>
             current.map((r) => (created[r.key] ? { ...r, savedId: created[r.key] } : r)),
           );
-          if (plan.goal) setGoalDraft((g) => (g ? { ...g, applied: true } : g));
+          if (plan.goal) {
+            setGoalDraft((g) => (g ? { ...g, applied: true } : g));
+            onGoalWordingApplied?.(plan.goal);
+          }
           const n = Object.keys(created).length;
           toast({
             title: n > 0 ? `Saved ${n} building-block${n === 1 ? '' : 's'}` : 'Goal updated',
             description:
-              dropped > 0
-                ? `${dropped} dependenc${dropped === 1 ? 'y was' : 'ies were'} left out because the task waited for is not saved yet.`
+              added.length > 0
+                ? `Also saved ${added.map(position).join(', ')}: ${added.length === 1 ? 'a step' : 'steps'} the ones you chose wait for.`
                 : undefined,
           });
         },
@@ -183,7 +210,17 @@ export function GoalPlanDialog({
   const selectedKeys = unsaved.filter((r) => r.selected).map((r) => r.key);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // Closing with unsaved suggestions asks first (GA-18).
+        if (!next && unsaved.length > 0) {
+          setConfirmDiscard('close');
+          return;
+        }
+        onOpenChange(next);
+      }}
+    >
       <DialogContent className="flex h-full max-h-full max-w-full flex-col rounded-none lg:h-[90vh] lg:max-w-3xl lg:rounded-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg">
@@ -226,7 +263,10 @@ export function GoalPlanDialog({
             </div>
             <Button
               type="button"
-              onClick={run}
+              onClick={() => {
+                if (unsaved.length > 0) setConfirmDiscard('replan');
+                else run();
+              }}
               disabled={suggest.isPending || apply.isPending}
               className="w-full lg:w-auto"
               data-testid="goal-plan-run"
@@ -460,6 +500,39 @@ export function GoalPlanDialog({
           </Button>
         </div>
       </DialogContent>
+
+      <AlertDialog
+        open={confirmDiscard !== null}
+        onOpenChange={(next) => {
+          if (!next) setConfirmDiscard(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard the unsaved suggestions?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {unsaved.length} suggestion{unsaved.length === 1 ? ' is' : 's are'} not saved.{' '}
+              {confirmDiscard === 'replan'
+                ? 'Planning again replaces them.'
+                : 'Closing loses them.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="goal-plan-keep">Keep them</AlertDialogCancel>
+            <AlertDialogAction
+              data-testid="goal-plan-discard"
+              onClick={() => {
+                const action = confirmDiscard;
+                setConfirmDiscard(null);
+                if (action === 'replan') run();
+                else onOpenChange(false);
+              }}
+            >
+              {confirmDiscard === 'replan' ? 'Plan again' : 'Discard and close'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   );
 }

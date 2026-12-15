@@ -574,6 +574,17 @@ describe('Task routes', () => {
       const res = await request(app).post('/api/tasks/9/goal-plan');
       expect(res.status).toBe(400);
     });
+
+    it('allows 10 planning requests a minute, then answers 429 (GA-28)', async () => {
+      mockStorage.getTaskById.mockResolvedValue(undefined);
+      for (let i = 0; i < 10; i++) {
+        const ok = await request(app).post('/api/tasks/9/goal-plan');
+        expect(ok.status).toBe(400);
+      }
+      const limited = await request(app).post('/api/tasks/9/goal-plan');
+      expect(limited.status).toBe(429);
+      expect(limited.body.error).toMatch(/Too many planning requests/);
+    });
   });
 
   describe('POST /api/ai/polish', () => {
