@@ -22,6 +22,7 @@ const mockStorage = vi.hoisted(() => ({
   clearTaskDependencySides: vi.fn(),
   applyGoalPlan: vi.fn(),
   bulkUpdateTasks: vi.fn(),
+  getGoalMoveConflict: vi.fn(),
   updateTask: vi.fn(),
   archiveTask: vi.fn(),
   unarchiveTask: vi.fn(),
@@ -504,6 +505,76 @@ describe('Task routes', () => {
   });
 
   // ---- Bulk edit ----
+
+  describe('a goal moving project while its building-blocks are elsewhere', () => {
+    const conflict = {
+      code: 'goal-blocks-elsewhere',
+      goals: [{ id: 5, title: 'Goal' }],
+      projectId: 2,
+      blocks: [{ id: 6, title: 'Block', projectId: 1, archived: false, binned: false }],
+      droppedLinks: [],
+    };
+    const goal = fakeTask({ id: 5, title: 'Goal', type: 'goal', projectId: 1 });
+    const block = fakeTask({ id: 6, type: 'building-block', goalTaskId: 5, projectId: 1 });
+
+    beforeEach(() => {
+      mockStorage.getGoalMoveConflict.mockResolvedValue(conflict);
+      mockStorage.getTaskById.mockImplementation((id: number) =>
+        Promise.resolve(id === 5 ? goal : block),
+      );
+    });
+
+    it('is refused with the blocks named, before any link is touched', async () => {
+      const res = await request(app)
+        .patch('/api/tasks/5')
+        .send({ projectId: 2, predecessorIds: [] });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toContain('1 building-block in other projects');
+      expect(res.body.details).toEqual(conflict);
+      expect(mockStorage.clearTaskDependencySides).not.toHaveBeenCalled();
+      expect(mockStorage.updateTask).not.toHaveBeenCalled();
+    });
+
+    it('takes them along when asked to, and never stores the flag', async () => {
+      mockStorage.updateTask.mockResolvedValue(goal);
+      const res = await request(app).patch('/api/tasks/5').send({ projectId: 2, moveBlocks: true });
+      expect(res.status).toBe(200);
+      expect(mockStorage.updateTask).toHaveBeenCalledWith(
+        5,
+        { projectId: 2 },
+        { moveBlocks: true },
+      );
+    });
+
+    it('does not ask when the goal is leaving for no project, or the task is not a goal', async () => {
+      mockStorage.updateTask.mockResolvedValue(goal);
+      await request(app).patch('/api/tasks/5').send({ projectId: null });
+      mockStorage.getTaskById.mockResolvedValue(fakeTask({ id: 7, projectId: 1 }));
+      await request(app).patch('/api/tasks/7').send({ projectId: 2 });
+      expect(mockStorage.getGoalMoveConflict).not.toHaveBeenCalled();
+    });
+
+    it('works the same from a bulk edit, its selected blocks included', async () => {
+      const body = { ids: [5, 6], field: 'projectId', value: 2 };
+      const refused = await request(app).post('/api/tasks/bulk-update').send(body);
+      expect(refused.status).toBe(400);
+      expect(refused.body.details).toEqual(conflict);
+      expect(mockStorage.bulkUpdateTasks).not.toHaveBeenCalled();
+
+      mockStorage.bulkUpdateTasks.mockResolvedValue(2);
+      const res = await request(app)
+        .post('/api/tasks/bulk-update')
+        .send({ ...body, moveBlocks: true });
+      expect(res.status).toBe(200);
+      expect(mockStorage.bulkUpdateTasks).toHaveBeenCalledWith(
+        [
+          { id: 5, updates: { projectId: 2 } },
+          { id: 6, updates: { projectId: 2 } },
+        ],
+        { goalIds: [5], projectId: 2, alsoMoving: [6] },
+      );
+    });
+  });
 
   describe('POST /api/tasks/bulk-update', () => {
     it('makes untyped tasks building-blocks when they are given a goal', async () => {

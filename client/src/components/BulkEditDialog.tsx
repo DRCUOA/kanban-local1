@@ -33,6 +33,8 @@ import { OwnerSelector } from '@/components/OwnerSelector';
 import { ProjectSelect } from '@/components/ProjectSelect';
 import { useBulkUpdateTasks, useTasks } from '@/hooks/use-tasks';
 import { useOwners } from '@/hooks/use-owners';
+import { MoveGoalBlocksDialog } from '@/components/MoveGoalBlocksDialog';
+import { goalMoveConflictOf, type GoalMoveConflict } from '@shared/goal-move';
 import { useProjectScope } from '@/hooks/use-project-scope';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
@@ -76,12 +78,14 @@ export function BulkEditDialog({
   /** A stage/project/goal/owner id or effort, a priority/type/recurrence key, a date as ISO text, or null to clear. */
   const [value, setValue] = useState<string | number | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  const [moveConflict, setMoveConflict] = useState<GoalMoveConflict | null>(null);
 
   useEffect(() => {
     if (open) {
       setField(null);
       setValue(undefined);
       setError(null);
+      setMoveConflict(null);
     }
   }, [open]);
 
@@ -137,11 +141,11 @@ export function BulkEditDialog({
   const summary = describeValue();
   const n = tasks.length;
 
-  const apply = () => {
+  const apply = (moveBlocks = false) => {
     if (!field || value === undefined) return;
     setError(null);
     bulk.mutate(
-      { ids: tasks.map((t) => t.id), field, value },
+      { ids: tasks.map((t) => t.id), field, value, ...(moveBlocks ? { moveBlocks } : {}) },
       {
         onSuccess: ({ updated }) => {
           toast({
@@ -152,6 +156,11 @@ export function BulkEditDialog({
           onDone();
         },
         onError: (e) => {
+          const conflict = goalMoveConflictOf(e);
+          if (conflict) {
+            setMoveConflict(conflict);
+            return;
+          }
           setError(e.message.replace(/^\d+:\s*/, ''));
         },
       },
@@ -403,13 +412,26 @@ export function BulkEditDialog({
           <Button
             type="button"
             disabled={!field || summary === null || bulk.isPending}
-            onClick={apply}
+            onClick={() => {
+              apply();
+            }}
             data-testid="bulk-edit-apply"
           >
             {bulk.isPending ? 'Updating…' : `Update ${n} task${n === 1 ? '' : 's'}`}
           </Button>
         </div>
       </DialogContent>
+
+      <MoveGoalBlocksDialog
+        conflict={moveConflict}
+        onConfirm={() => {
+          setMoveConflict(null);
+          apply(true);
+        }}
+        onCancel={() => {
+          setMoveConflict(null);
+        }}
+      />
     </Dialog>
   );
 }

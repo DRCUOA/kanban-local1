@@ -90,6 +90,10 @@ class MemStorage implements IStorage {
     return Promise.resolve(0);
   }
 
+  getGoalMoveConflict() {
+    return Promise.resolve(null);
+  }
+
   async clearTaskDependencySides(): Promise<void> {
     await Promise.resolve();
   }

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-misused-promises, @typescript-eslint/no-floating-promises, @typescript-eslint/no-confusing-void-expression, @typescript-eslint/prefer-nullish-coalescing, @typescript-eslint/return-await, @typescript-eslint/no-unnecessary-condition, @typescript-eslint/no-unused-vars, @typescript-eslint/no-empty-function, @typescript-eslint/no-redundant-type-constituents, @typescript-eslint/no-unnecessary-type-conversion, @typescript-eslint/no-unnecessary-boolean-literal-compare, @typescript-eslint/require-await, @typescript-eslint/no-unused-expressions, @typescript-eslint/no-non-null-assertion, @typescript-eslint/prefer-optional-chain -- R2 baseline: strict fixes deferred to follow-up tasks */
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -14,6 +14,7 @@ import { TASK_PRIORITY, TASK_RECURRENCE } from '@shared/constants';
 import { useUpdateTask, useDeleteTask } from '@/hooks/use-tasks';
 import { useToast } from '@/hooks/use-toast';
 import { logger } from '@shared/logger';
+import { goalMoveConflictOf, type GoalMoveConflict } from '@shared/goal-move';
 
 export interface UseEditTaskFormOptions {
   task: Task | null;
@@ -25,6 +26,11 @@ export function useEditTaskForm({ task, open, onOpenChange }: UseEditTaskFormOpt
   const { toast } = useToast();
   const updateTask = useUpdateTask();
   const deleteTask = useDeleteTask();
+  /** A save refused because the goal's building-blocks are in other projects, and how to redo it. */
+  const [pendingMove, setPendingMove] = useState<{
+    conflict: GoalMoveConflict;
+    saveWithBlocks: () => void;
+  } | null>(null);
 
   const form = useForm<InsertTask>({
     resolver: zodResolver(insertTaskSchema),
@@ -81,22 +87,44 @@ export function useEditTaskForm({ task, open, onOpenChange }: UseEditTaskFormOpt
     }
   }, [task?.id, open]);
 
-  const onSubmit = (data: InsertTask) => {
+  /** Saves the task. A goal that cannot move without its blocks is offered the move, not an error. */
+  const save = (
+    data: InsertTask,
+    { onSaved, errorTitle }: { onSaved: () => void; errorTitle: string },
+    moveBlocks = false,
+  ) => {
     if (!task) return;
 
     updateTask.mutate(
-      { id: task.id, ...data },
+      { id: task.id, ...data, ...(moveBlocks ? { moveBlocks } : {}) },
       {
-        onSuccess: () => {
-          if ('vibrate' in navigator) navigator.vibrate(10);
-          toast({ title: 'Task updated', description: 'Changes saved.' });
-          onOpenChange(false);
-        },
+        onSuccess: onSaved,
         onError: (error) => {
-          toast({ title: 'Error', description: error.message, variant: 'destructive' });
+          const conflict = goalMoveConflictOf(error);
+          if (conflict) {
+            setPendingMove({
+              conflict,
+              saveWithBlocks: () => {
+                save(data, { onSaved, errorTitle }, true);
+              },
+            });
+            return;
+          }
+          toast({ title: errorTitle, description: error.message, variant: 'destructive' });
         },
       },
     );
+  };
+
+  const onSubmit = (data: InsertTask) => {
+    save(data, {
+      errorTitle: 'Error',
+      onSaved: () => {
+        if ('vibrate' in navigator) navigator.vibrate(10);
+        toast({ title: 'Task updated', description: 'Changes saved.' });
+        onOpenChange(false);
+      },
+    });
   };
 
   /**
@@ -106,18 +134,13 @@ export function useEditTaskForm({ task, open, onOpenChange }: UseEditTaskFormOpt
   const saveAndContinue = (onSaved: (saved: InsertTask) => void) => {
     if (!task) return;
     void form.handleSubmit((data) => {
-      updateTask.mutate(
-        { id: task.id, ...data },
-        {
-          onSuccess: () => {
-            form.reset(data);
-            onSaved(data);
-          },
-          onError: (error) => {
-            toast({ title: 'Not saved', description: error.message, variant: 'destructive' });
-          },
+      save(data, {
+        errorTitle: 'Not saved',
+        onSaved: () => {
+          form.reset(data);
+          onSaved(data);
         },
-      );
+      });
     })();
   };
 
@@ -156,5 +179,14 @@ export function useEditTaskForm({ task, open, onOpenChange }: UseEditTaskFormOpt
     takeSavedFields,
     handleDelete,
     isSaving: updateTask.isPending,
+    /** The building-blocks in the way of the last save; null when there is nothing to ask. */
+    moveConflict: pendingMove?.conflict ?? null,
+    confirmMove: () => {
+      pendingMove?.saveWithBlocks();
+      setPendingMove(null);
+    },
+    cancelMove: () => {
+      setPendingMove(null);
+    },
   };
 }

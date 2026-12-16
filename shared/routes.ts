@@ -61,7 +61,8 @@ export const api = {
     update: {
       method: 'PATCH' as const,
       path: '/api/tasks/:id',
-      input: insertTaskSchema.partial(),
+      // `moveBlocks`: a goal changing project takes its building-blocks with it (goal-move.ts).
+      input: insertTaskSchema.partial().extend({ moveBlocks: z.boolean().optional() }),
       responses: {
         200: z.custom<Task>(),
         404: z.object({ message: z.string() }),

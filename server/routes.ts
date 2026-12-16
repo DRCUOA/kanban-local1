@@ -1,9 +1,10 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-misused-promises, @typescript-eslint/no-floating-promises, @typescript-eslint/no-confusing-void-expression, @typescript-eslint/prefer-nullish-coalescing, @typescript-eslint/return-await, @typescript-eslint/no-unnecessary-condition, @typescript-eslint/no-unused-vars, @typescript-eslint/no-empty-function, @typescript-eslint/no-redundant-type-constituents, @typescript-eslint/no-unnecessary-type-conversion, @typescript-eslint/no-unnecessary-boolean-literal-compare, @typescript-eslint/require-await, @typescript-eslint/no-unused-expressions, @typescript-eslint/no-non-null-assertion, @typescript-eslint/prefer-optional-chain -- R2 baseline: strict fixes deferred to follow-up tasks */
 import type { Express, Request, Response } from 'express';
 import type { Server } from 'http';
-import { storage, DependencyRuleError } from './storage';
+import { storage, DependencyRuleError, type GoalMove } from './storage';
 import { AppError, asyncHandler } from './errors';
 import { parseIdParam } from './utils';
+import { goalMoveMessage } from '@shared/goal-move';
 import { api } from '@shared/routes';
 
 const healthPath = api.health.path;
@@ -141,6 +142,24 @@ async function checkGoalLink<
   };
 }
 
+/**
+ * The building-blocks (and links) in the way of these goals moving to a
+ * project, unless the caller agreed to take them along. `moves` says whether
+ * that agreement has anything to do.
+ */
+async function checkGoalMove(
+  move: GoalMove,
+  agreed: boolean | undefined,
+): Promise<{ moves: boolean; refusal: ApiErrorResponse | null }> {
+  const conflict = await storage.getGoalMoveConflict(move);
+  if (!conflict) return { moves: false, refusal: null };
+  if (agreed) return { moves: true, refusal: null };
+  return {
+    moves: false,
+    refusal: { error: goalMoveMessage(conflict), status: 400, details: conflict },
+  };
+}
+
 async function unknownOwnerMessage(ownerId: number | null | undefined): Promise<string | null> {
   if (ownerId === undefined || ownerId === null) return null;
   const owner = await storage.getOwnerById(ownerId);
@@ -199,7 +218,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.post(
     api.bulkUpdate.run.path,
     asyncHandler(async (req: Request, res: Response) => {
-      const { ids, field, value } = parseOrThrow(api.bulkUpdate.run.input, req.body);
+      const { ids, field, value, moveBlocks } = parseOrThrow(api.bulkUpdate.run.input, req.body);
       let change: Record<string, unknown>;
       try {
         change = bulkChange(field, value);
@@ -215,9 +234,29 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       // The same goal-link rules a single save applies, task by task, so a
       // type change clears goals it no longer allows and a goal must fit.
       const changes: { id: number; updates: Partial<InsertTask> }[] = [];
+      const selected: Task[] = [];
       for (const id of new Set(ids)) {
         const current = await storage.getTaskById(id);
         if (!current || current.deletedAt) return fail(`Task ${id} not found`);
+        selected.push(current);
+      }
+      const toProject = field === 'projectId' ? (change.projectId as number | null) : null;
+      let moveGoals: GoalMove | undefined;
+      if (toProject !== null) {
+        const goalIds = selected
+          .filter((t) => t.type === TASK_TYPE.GOAL && t.projectId !== toProject)
+          .map((t) => t.id);
+        if (goalIds.length > 0) {
+          // The rest of the selection goes too, so links between them survive.
+          const alsoMoving = selected.map((t) => t.id).filter((id) => !goalIds.includes(id));
+          const move = { goalIds, projectId: toProject, alsoMoving };
+          const { moves, refusal } = await checkGoalMove(move, moveBlocks);
+          if (refusal) return res.status(400).json(refusal);
+          if (moves) moveGoals = move;
+        }
+      }
+      for (const current of selected) {
+        const { id } = current;
         let updates = change as Partial<InsertTask>;
         if (field === 'goalTaskId' && change.goalTaskId != null) {
           // Giving tasks a goal makes them its building-blocks; a goal cannot have one.
@@ -228,12 +267,21 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             updates = { ...updates, type: TASK_TYPE.BUILDING_BLOCK };
           }
         }
+        // A block going with its goal fits it once both have moved.
+        if (current.goalTaskId !== null && moveGoals?.goalIds.includes(current.goalTaskId)) {
+          changes.push({ id, updates });
+          continue;
+        }
         const checked = await checkGoalLink(updates, current);
         if (checked.error) return fail(`#${id} ${current.title}: ${checked.error}`);
         changes.push({ id, updates: checked.write });
       }
       try {
-        res.json({ updated: await storage.bulkUpdateTasks(changes) });
+        res.json({
+          updated: await (moveGoals
+            ? storage.bulkUpdateTasks(changes, moveGoals)
+            : storage.bulkUpdateTasks(changes)),
+        });
       } catch (error) {
         // A database rule (goal link, project consistency, dependencies) refused
         // one of them: nothing was changed.
@@ -458,7 +506,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       try {
         const id = parseIdParam(req.params.id, res);
         if (id === null) return;
-        const parsedUpdates = api.tasks.update.input.parse(req.body);
+        const { moveBlocks, ...parsedUpdates } = api.tasks.update.input.parse(req.body);
         const currentTask = await storage.getTaskById(id);
         const goalCheck = await checkGoalLink(parsedUpdates, currentTask);
         if (goalCheck.error) {
@@ -469,6 +517,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         const hasLinks = predecessorIds !== undefined || successorIds !== undefined;
         const nextProject = updates.projectId;
         const movesProject = nextProject !== undefined && nextProject !== currentTask?.projectId;
+        // Before the links are touched: a refused move must leave them as they were.
+        let takesBlocks = false;
+        const typeAfter = updates.type !== undefined ? updates.type : currentTask?.type;
+        if (currentTask && movesProject && nextProject !== null && typeAfter === TASK_TYPE.GOAL) {
+          const { moves, refusal } = await checkGoalMove(
+            { goalIds: [id], projectId: nextProject },
+            moveBlocks,
+          );
+          if (refusal) return res.status(400).json(refusal);
+          takesBlocks = moves;
+        }
         if (hasLinks) {
           await storage.setTaskDependencies(
             id,
@@ -491,10 +550,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           typeof updates.description === 'string'
             ? await prepareDescriptionAttachments(storage, updates.description, id)
             : null;
-        const updatedTask = await storage.updateTask(
-          id,
-          prepared ? { ...updates, description: prepared.description } : updates,
-        );
+        const toStore = prepared ? { ...updates, description: prepared.description } : updates;
+        const updatedTask = await (takesBlocks
+          ? storage.updateTask(id, toStore, { moveBlocks: true })
+          : storage.updateTask(id, toStore));
         if (!updatedTask) {
           return res.status(404).json({ error: 'Task not found', status: 404 });
         }
