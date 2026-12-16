@@ -9,7 +9,8 @@ vi.mock('@/hooks/use-tasks', () => ({
   useUpdateTask: () => ({ mutate: updateMutate, isPending: false }),
   useDeleteTask: () => ({ mutate: vi.fn() }),
 }));
-vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
+const toast = vi.fn();
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
 
 const task = {
   id: 3,
@@ -82,5 +83,63 @@ describe('useEditTaskForm', () => {
     expect(onSaved.mock.calls[0]?.[0]).toMatchObject({ title: 'Edited', type: 'goal' });
     expect(onOpenChange).not.toHaveBeenCalled();
     expect(result.current.form.formState.isDirty).toBe(false);
+  });
+
+  describe("when the goal's building-blocks are in other projects", () => {
+    const refusal = Object.assign(new Error('400: refused'), {
+      details: {
+        code: 'goal-blocks-elsewhere',
+        goals: [{ id: 3, title: 'Old title' }],
+        projectId: 2,
+        blocks: [{ id: 8, title: 'Block', projectId: 1, archived: false, binned: false }],
+        droppedLinks: [],
+      },
+    });
+    const submit = (onOpenChange = vi.fn()) => {
+      updateMutate.mockImplementation(
+        (
+          vars: { moveBlocks?: boolean },
+          opts: { onSuccess: () => void; onError: (e: Error) => void },
+        ) => {
+          if (vars.moveBlocks) opts.onSuccess();
+          else opts.onError(refusal);
+        },
+      );
+      const { result } = renderHook(() => useEditTaskForm({ task, open: true, onOpenChange }));
+      act(() => {
+        result.current.onSubmit({ title: 'Edited', stageId: 1, projectId: 2 });
+      });
+      return result;
+    };
+
+    it('offers to move them instead of showing an error, then finishes the same save', () => {
+      const onOpenChange = vi.fn();
+      const result = submit(onOpenChange);
+      expect(result.current.moveConflict?.blocks).toHaveLength(1);
+      expect(toast).not.toHaveBeenCalled();
+      act(() => {
+        result.current.confirmMove();
+      });
+      expect(updateMutate.mock.calls[1]?.[0]).toEqual({
+        id: 3,
+        title: 'Edited',
+        stageId: 1,
+        projectId: 2,
+        moveBlocks: true,
+      });
+      expect(result.current.moveConflict).toBeNull();
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+
+    it('cancelling saves nothing and leaves the form open', () => {
+      const onOpenChange = vi.fn();
+      const result = submit(onOpenChange);
+      act(() => {
+        result.current.cancelMove();
+      });
+      expect(result.current.moveConflict).toBeNull();
+      expect(updateMutate).toHaveBeenCalledTimes(1);
+      expect(onOpenChange).not.toHaveBeenCalled();
+    });
   });
 });

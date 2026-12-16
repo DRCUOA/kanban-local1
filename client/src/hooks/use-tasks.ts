@@ -1,5 +1,11 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-misused-promises, @typescript-eslint/no-floating-promises, @typescript-eslint/no-confusing-void-expression, @typescript-eslint/prefer-nullish-coalescing, @typescript-eslint/return-await, @typescript-eslint/no-unnecessary-condition, @typescript-eslint/no-unused-vars, @typescript-eslint/no-empty-function, @typescript-eslint/no-redundant-type-constituents, @typescript-eslint/no-unnecessary-type-conversion, @typescript-eslint/no-unnecessary-boolean-literal-compare, @typescript-eslint/require-await, @typescript-eslint/no-unused-expressions, @typescript-eslint/no-non-null-assertion, @typescript-eslint/prefer-optional-chain -- R2 baseline: strict fixes deferred to follow-up tasks */
-import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { api } from '@shared/routes';
 import type { Task, InsertTask, TaskDependency } from '@shared/schema';
 import {
@@ -34,14 +40,24 @@ export function useTaskDependencies() {
   });
 }
 
+/** A goal that moves project takes its archived and binned building-blocks too. */
+function invalidateClosedTasks(queryClient: QueryClient) {
+  queryClient.invalidateQueries({ queryKey: [api.tasks.archived.path] });
+  queryClient.invalidateQueries({ queryKey: [api.tasks.deleted.path] });
+}
+
 /** Set one field to one value on many tasks; all or nothing. */
 export function useBulkUpdateTasks() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: BulkUpdateRequest) =>
       apiPost<BulkUpdateResult>(api.bulkUpdate.run.path, body),
-    onSettled: () => {
+    onSettled: (_result, _error, { moveBlocks }) => {
       queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] });
+      if (moveBlocks) {
+        queryClient.invalidateQueries({ queryKey: [api.taskDependencies.list.path] });
+        invalidateClosedTasks(queryClient);
+      }
     },
   });
 }
@@ -62,12 +78,16 @@ export function useCreateTask() {
 export function useUpdateTask() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...updates }: { id: number } & Partial<InsertTask>) => {
+    mutationFn: ({
+      id,
+      ...updates
+    }: { id: number; moveBlocks?: boolean } & Partial<InsertTask>) => {
       const url = api.tasks.update.path.replace(':id', id.toString());
       return apiPatch<Task>(url, updates);
     },
-    onSuccess: () => {
+    onSuccess: (_task, { moveBlocks }) => {
       queryClient.invalidateQueries({ queryKey: [api.tasks.list.path] });
+      if (moveBlocks) invalidateClosedTasks(queryClient);
       queryClient.invalidateQueries({ queryKey: [api.taskDependencies.list.path] });
       queryClient.invalidateQueries({ queryKey: [api.tasks.owners.path] });
     },

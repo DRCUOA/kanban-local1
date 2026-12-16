@@ -27,6 +27,7 @@ import { CopyTaskJsonButton } from '@/components/CopyTaskJsonButton';
 import { ShareDialog } from '@/components/ShareDialog';
 import { AskAiDialog } from '@/components/AskAiDialog';
 import { GoalPlanDialog } from '@/components/GoalPlanDialog';
+import { MoveGoalBlocksDialog } from '@/components/MoveGoalBlocksDialog';
 import 'react-day-picker/dist/style.css';
 
 export interface EditTaskDialogProps {
@@ -39,8 +40,17 @@ export interface EditTaskDialogProps {
 export function EditTaskDialog({ task, open, onOpenChange, onViewHistory }: EditTaskDialogProps) {
   const { data: stages = [] } = useStages();
   const { data: subStages } = useSubStages();
-  const { form, onSubmit, saveAndContinue, takeSavedFields, handleDelete, isSaving } =
-    useEditTaskForm({ task, open, onOpenChange });
+  const {
+    form,
+    onSubmit,
+    saveAndContinue,
+    takeSavedFields,
+    handleDelete,
+    isSaving,
+    moveConflict,
+    confirmMove,
+    cancelMove,
+  } = useEditTaskForm({ task, open, onOpenChange });
 
   // Read while rendering: react-hook-form only keeps `isDirty` up to date for
   // a component that does. Read first in a click handler, it is still false.
@@ -185,6 +195,8 @@ export function EditTaskDialog({ task, open, onOpenChange, onViewHistory }: Edit
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <MoveGoalBlocksDialog conflict={moveConflict} onConfirm={confirmMove} onCancel={cancelMove} />
 
       <ShareDialog
         source={savedTask ? { type: 'tasks', tasks: [savedTask], stages } : null}

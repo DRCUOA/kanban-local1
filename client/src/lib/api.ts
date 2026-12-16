@@ -10,6 +10,8 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly statusText: string,
     public readonly body: string,
+    /** What the server sent beside its message, for a caller that can act on it. */
+    public readonly details?: unknown,
   ) {
     super(`${status}: ${body || statusText}`);
     this.name = 'ApiError';
@@ -71,13 +73,13 @@ export async function apiRequest<T = void>(
 
 /** The error for a failed response; tells the access gate when this browser needs a code. */
 async function failure(res: Response): Promise<ApiError> {
-  const errorBody = await readErrorBody(res);
+  const { message: errorBody, details } = await readErrorBody(res);
   // This browser is not (or no longer) admitted: the access gate in App
   // shows the access-code screen.
   if (res.status === 401 && errorBody === ACCESS_REQUIRED) {
     window.dispatchEvent(new Event(ACCESS_REQUIRED_EVENT));
   }
-  return new ApiError(res.status, res.statusText, errorBody);
+  return new ApiError(res.status, res.statusText, errorBody, details);
 }
 
 /**
@@ -132,25 +134,27 @@ export async function apiPostStream(
  * front of production, swaps an origin 502 or 504 for its own HTML page, and
  * that markup is never shown as the message.
  */
-async function readErrorBody(res: Response): Promise<string> {
+async function readErrorBody(res: Response): Promise<{ message: string; details?: unknown }> {
   const status = res.statusText ? `${res.status} ${res.statusText}` : String(res.status);
   const fallback = `The server answered ${status}`;
   let text: string;
   try {
     text = (await res.text()).trim();
   } catch {
-    return fallback;
+    return { message: fallback };
   }
-  if (!text) return res.statusText || fallback;
+  if (!text) return { message: res.statusText || fallback };
   try {
     const json = JSON.parse(text) as Partial<ApiErrorResponse> | null;
-    if (json && typeof json.error === 'string' && json.error) return json.error;
-    return text;
+    if (json && typeof json.error === 'string' && json.error) {
+      return { message: json.error, details: json.details };
+    }
+    return { message: text };
   } catch {
     // Not JSON: plain text is the message, an HTML error page is not.
   }
   const isHtml = /html/i.test(res.headers.get('content-type') ?? '') || text.startsWith('<');
-  return isHtml ? fallback : text;
+  return { message: isHtml ? fallback : text };
 }
 
 export function apiGet<T>(url: string): Promise<T> {

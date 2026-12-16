@@ -37,6 +37,8 @@ export const bulkUpdateRequestSchema = z.object({
   ids: z.array(z.number().int().positive()).min(1).max(BULK_MAX_TASKS),
   field: z.enum(BULK_FIELDS),
   value: z.unknown(),
+  /** Goals changing project take their building-blocks with them (goal-move.ts). */
+  moveBlocks: z.boolean().optional(),
 });
 export type BulkUpdateRequest = z.infer<typeof bulkUpdateRequestSchema>;
 

@@ -27,6 +27,7 @@ import {
 } from '@shared/schema';
 import type { ApplyGoalPlan, ApplyGoalPlanResult } from '@shared/goal-plan';
 import { GOAL_LINK, linkProblem } from '@shared/goal-links';
+import { GOAL_BLOCKS_ELSEWHERE, type GoalMoveConflict } from '@shared/goal-move';
 import {
   applyDependencySet,
   dependencySetError,
@@ -66,6 +67,78 @@ const attachmentMeta = {
   byteSize: taskAttachments.byteSize,
   createdAt: taskAttachments.createdAt,
 };
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** The edges with an end among `ids`. */
+async function edgesTouching(executor: Pick<typeof db, 'select'>, ids: number[]) {
+  return executor
+    .select()
+    .from(taskDependencies)
+    .where(
+      or(inArray(taskDependencies.predecessorId, ids), inArray(taskDependencies.successorId, ids)),
+    );
+}
+
+/** Goals going to a project with their blocks, and any other tasks the same edit moves there. */
+export interface GoalMove {
+  goalIds: number[];
+  projectId: number;
+  alsoMoving?: number[];
+}
+
+/**
+ * Moves goals and every building-block they have into one project. The
+ * database refuses each on its own (migrations 0019, 0020), so the goals go
+ * through "no project", which takes blocks from anywhere, and the edges are
+ * lifted while their ends are apart. An edge whose ends finish in different
+ * projects is not put back.
+ */
+async function moveGoalsWithBlocks(
+  tx: Transaction,
+  { goalIds, projectId, alsoMoving = [] }: GoalMove,
+): Promise<void> {
+  // The lock every dependency writer takes, so no edge is added meanwhile.
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(18)`);
+  const moving = await tx
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(or(inArray(tasks.id, [...goalIds, ...alsoMoving]), inArray(tasks.goalTaskId, goalIds)))
+    .for('update');
+  const ids = moving.map((t) => t.id);
+  const edges = await edgesTouching(tx, ids);
+  await tx
+    .delete(taskDependencies)
+    .where(
+      or(inArray(taskDependencies.predecessorId, ids), inArray(taskDependencies.successorId, ids)),
+    );
+  await tx.update(tasks).set({ projectId: null }).where(inArray(tasks.id, goalIds));
+  await tx
+    .update(tasks)
+    .set({ projectId, updatedAt: new Date() })
+    .where(
+      and(
+        or(inArray(tasks.goalTaskId, goalIds), inArray(tasks.id, alsoMoving)),
+        sql`${tasks.projectId} IS DISTINCT FROM ${projectId}`,
+      ),
+    );
+  await tx
+    .update(tasks)
+    .set({ projectId, updatedAt: new Date() })
+    .where(inArray(tasks.id, goalIds));
+  if (edges.length === 0) return;
+  const ends = [...new Set(edges.flatMap((e) => [e.predecessorId, e.successorId]))];
+  const projectOf = new Map(
+    (
+      await tx
+        .select({ id: tasks.id, projectId: tasks.projectId })
+        .from(tasks)
+        .where(inArray(tasks.id, ends))
+    ).map((t) => [t.id, t.projectId]),
+  );
+  const kept = edges.filter((e) => projectOf.get(e.predecessorId) === projectOf.get(e.successorId));
+  if (kept.length > 0) await tx.insert(taskDependencies).values(kept);
+}
 
 type TaskInsertExecutor = Pick<typeof db, 'insert' | 'select'>;
 
@@ -145,9 +218,22 @@ export interface IStorage {
   ): Promise<void>;
   /** Deletes the given side(s) of a task's edges, ahead of a project move that would orphan them. */
   clearTaskDependencySides(taskId: number, set: TaskDependencySet): Promise<void>;
-  updateTask(id: number, task: Partial<InsertTask>): Promise<Task | undefined>;
-  /** Applies each task's change in one transaction: all of them, or none (a rule break rolls back). */
-  bulkUpdateTasks(changes: { id: number; updates: Partial<InsertTask> }[]): Promise<number>;
+  /** What stops these goals moving to the project on their own, or null when nothing does. */
+  getGoalMoveConflict(move: GoalMove): Promise<GoalMoveConflict | null>;
+  /** `moveBlocks`: a goal's building-blocks go with it to `task.projectId`, in the same transaction. */
+  updateTask(
+    id: number,
+    task: Partial<InsertTask>,
+    opts?: { moveBlocks?: boolean },
+  ): Promise<Task | undefined>;
+  /**
+   * Applies each task's change in one transaction: all of them, or none (a rule break rolls back).
+   * `moveGoals` first moves those goals, with all their building-blocks, to a project.
+   */
+  bulkUpdateTasks(
+    changes: { id: number; updates: Partial<InsertTask> }[],
+    moveGoals?: GoalMove,
+  ): Promise<number>;
   archiveTask(id: number): Promise<Task | undefined>;
   unarchiveTask(id: number): Promise<Task | undefined>;
   /** Stamps the first time a task is opened; a task already seen keeps its stamp. */
@@ -505,11 +591,78 @@ export class DatabaseStorage implements IStorage {
     return insertTaskWithExecutor(db, insertTask);
   }
 
-  async bulkUpdateTasks(changes: { id: number; updates: Partial<InsertTask> }[]): Promise<number> {
+  async getGoalMoveConflict({
+    goalIds,
+    projectId,
+    alsoMoving = [],
+  }: GoalMove): Promise<GoalMoveConflict | null> {
+    if (goalIds.length === 0) return null;
+    const moving = await db
+      .select({
+        id: tasks.id,
+        title: tasks.title,
+        goalTaskId: tasks.goalTaskId,
+        projectId: tasks.projectId,
+        archived: tasks.archived,
+        deletedAt: tasks.deletedAt,
+      })
+      .from(tasks)
+      .where(or(inArray(tasks.id, [...goalIds, ...alsoMoving]), inArray(tasks.goalTaskId, goalIds)))
+      .orderBy(tasks.id);
+    const isGoal = (t: { id: number }) => goalIds.includes(t.id);
+    const blocks = moving.filter(
+      (t) => t.goalTaskId !== null && goalIds.includes(t.goalTaskId) && t.projectId !== projectId,
+    );
+    if (blocks.length === 0) return null;
+
+    const movingIds = new Set(moving.map((t) => t.id));
+    const edges = await edgesTouching(db, [...movingIds]);
+    const ends = [...new Set(edges.flatMap((e) => [e.predecessorId, e.successorId]))];
+    const endTasks = ends.length
+      ? await db
+          .select({ id: tasks.id, title: tasks.title, projectId: tasks.projectId })
+          .from(tasks)
+          .where(inArray(tasks.id, ends))
+      : [];
+    const byId = new Map(endTasks.map((t) => [t.id, t]));
+    const droppedLinks = edges.flatMap((e) => {
+      const predecessor = byId.get(e.predecessorId);
+      const successor = byId.get(e.successorId);
+      if (!predecessor || !successor) return [];
+      const after = (t: { id: number; projectId: number | null }) =>
+        movingIds.has(t.id) ? projectId : t.projectId;
+      if (after(predecessor) === after(successor)) return [];
+      return [
+        {
+          predecessor: { id: predecessor.id, title: predecessor.title },
+          successor: { id: successor.id, title: successor.title },
+        },
+      ];
+    });
+    return {
+      code: GOAL_BLOCKS_ELSEWHERE,
+      goals: moving.filter(isGoal).map(({ id, title }) => ({ id, title })),
+      projectId,
+      blocks: blocks.map((t) => ({
+        id: t.id,
+        title: t.title,
+        projectId: t.projectId,
+        archived: t.archived,
+        binned: t.deletedAt !== null,
+      })),
+      droppedLinks,
+    };
+  }
+
+  async bulkUpdateTasks(
+    changes: { id: number; updates: Partial<InsertTask> }[],
+    moveGoals?: GoalMove,
+  ): Promise<number> {
     const stageKinds = new Map(
       (await db.select().from(stages)).map((st) => [st.id, stageKind(st)]),
     );
     return db.transaction(async (tx) => {
+      if (moveGoals) await moveGoalsWithBlocks(tx, moveGoals);
       let count = 0;
       for (const { id, updates } of changes) {
         const [current] = await tx.select().from(tasks).where(eq(tasks.id, id));
@@ -539,7 +692,11 @@ export class DatabaseStorage implements IStorage {
     });
   }
 
-  async updateTask(id: number, updates: Partial<InsertTask>): Promise<Task | undefined> {
+  async updateTask(
+    id: number,
+    updates: Partial<InsertTask>,
+    opts: { moveBlocks?: boolean } = {},
+  ): Promise<Task | undefined> {
     const [currentTask] = await db.select().from(tasks).where(eq(tasks.id, id));
     if (!currentTask) return undefined;
 
@@ -565,8 +722,13 @@ export class DatabaseStorage implements IStorage {
       history: history.length > 0 ? history : undefined,
     };
 
-    const [updated] = await db.update(tasks).set(updateData).where(eq(tasks.id, id)).returning();
-    return updated;
+    return db.transaction(async (tx) => {
+      if (opts.moveBlocks && updates.projectId != null) {
+        await moveGoalsWithBlocks(tx, { goalIds: [id], projectId: updates.projectId });
+      }
+      const [updated] = await tx.update(tasks).set(updateData).where(eq(tasks.id, id)).returning();
+      return updated;
+    });
   }
 
   async getDistinctOwners(): Promise<string[]> {
