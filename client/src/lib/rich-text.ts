@@ -157,3 +157,97 @@ export function absolutizeAttachmentLinks(html: string, origin: string): string 
     return `href="${base}${path}"`;
   });
 }
+
+const HEADING_MARKS: Partial<Record<string, string>> = { H1: '#', H2: '##', H3: '###' };
+
+/** Puts a Markdown mark round text, outside any spaces at its ends, where it would not parse. */
+function markInline(text: string, mark: string): string {
+  const core = text.trim();
+  if (core === '') return text;
+  const start = text.indexOf(core);
+  return `${text.slice(0, start)}${mark}${core}${mark}${text.slice(start + core.length)}`;
+}
+
+function inlineMarkdown(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? '').replace(/\s+/g, ' ');
+  if (!(node instanceof Element)) return '';
+  const inner = () => Array.from(node.childNodes).map(inlineMarkdown).join('');
+  switch (node.tagName) {
+    case 'BR':
+      return '\n';
+    case 'STRONG':
+    case 'B':
+      return markInline(inner(), '**');
+    case 'EM':
+    case 'I':
+      return markInline(inner(), '*');
+    case 'S':
+    case 'DEL':
+    case 'STRIKE':
+      return markInline(inner(), '~~');
+    case 'CODE':
+      return markInline(node.textContent ?? '', '`');
+    case 'A': {
+      const label = node.getAttribute('data-file-name') ?? inner().trim();
+      const href = node.getAttribute('href');
+      if (!href || href === label) return label;
+      return `[${label}](${href})`;
+    }
+    default:
+      return inner();
+  }
+}
+
+function listMarkdown(list: Element): string {
+  const ordered = list.tagName === 'OL';
+  return Array.from(list.children)
+    .map((item, i) => {
+      const marker = ordered ? `${i + 1}. ` : '- ';
+      const body = blocksMarkdown(item).join('\n');
+      return marker + body.replace(/\n/g, `\n${' '.repeat(marker.length)}`);
+    })
+    .join('\n');
+}
+
+function blocksMarkdown(parent: Element): string[] {
+  const blocks: string[] = [];
+  let run = '';
+  // Text sitting directly in a list item or quote, outside any paragraph.
+  const endRun = () => {
+    if (run.trim()) blocks.push(run.trim());
+    run = '';
+  };
+  for (const node of Array.from(parent.childNodes)) {
+    const tag = node instanceof Element ? node.tagName : '';
+    const heading = HEADING_MARKS[tag];
+    if (!(node instanceof Element) || !(heading ?? /^(P|UL|OL|BLOCKQUOTE|PRE|HR)$/.test(tag))) {
+      run += inlineMarkdown(node);
+      continue;
+    }
+    endRun();
+    if (heading) blocks.push(`${heading} ${inlineMarkdown(node).trim()}`);
+    else if (tag === 'UL' || tag === 'OL') blocks.push(listMarkdown(node));
+    else if (tag === 'HR') blocks.push('---');
+    else if (tag === 'PRE') {
+      blocks.push(`\`\`\`\n${(node.textContent ?? '').replace(/\n$/, '')}\n\`\`\``);
+    } else if (tag === 'BLOCKQUOTE') {
+      blocks.push(blocksMarkdown(node).join('\n\n').replace(/^/gm, '> '));
+    } else blocks.push(inlineMarkdown(node).trim());
+  }
+  endRun();
+  return blocks.filter((block) => block !== '');
+}
+
+/**
+ * A description as Markdown, for a reader that takes plain text but needs the
+ * structure: lists, code and where links go, which `richTextToPlainText` drops.
+ * File chips become links, with `origin` in front. Plain-text descriptions are
+ * already Markdown or prose and come back as written.
+ */
+export function richTextToMarkdown(value: string | null | undefined, origin = ''): string {
+  if (!value) return '';
+  if (!looksLikeRichText(value)) return value.trim();
+  const div = document.createElement('div');
+  div.innerHTML = absolutizeAttachmentLinks(sanitizeRichText(value), origin);
+  return blocksMarkdown(div).join('\n\n');
+}

@@ -6,6 +6,7 @@ import {
   plainTextToRichHtml,
   toRichHtml,
   richTextToPlainText,
+  richTextToMarkdown,
   isRichTextEmpty,
   absolutizeAttachmentLinks,
 } from './rich-text';
@@ -136,5 +137,40 @@ describe('absolutizeAttachmentLinks', () => {
       '<p><a href="https://board.example/api/attachments/3" data-file-chip="">f</a> <a href="https://x.y/">x</a></p>',
     );
     expect(absolutizeAttachmentLinks(html, '')).toBe(html);
+  });
+});
+
+describe('richTextToMarkdown', () => {
+  it('keeps headings, marks, links and code', () => {
+    expect(
+      richTextToMarkdown(
+        '<h2>Plan</h2><p>Use <strong>this </strong>and <em>that</em>,<br>see <a href="https://x.y/a">the spec</a> or <code>npm test</code></p><blockquote><p>a</p><p>b</p></blockquote>',
+      ),
+    ).toBe(
+      '## Plan\n\nUse **this** and *that*,\nsee [the spec](https://x.y/a) or `npm test`\n\n> a\n> \n> b',
+    );
+  });
+
+  it('keeps numbered and nested lists', () => {
+    expect(
+      richTextToMarkdown(
+        '<ol><li><p>One</p><ul><li><p>Inner</p></li></ul></li><li><p>Two</p></li></ol>',
+      ),
+    ).toBe('1. One\n   - Inner\n2. Two');
+  });
+
+  it('turns a file chip into a link with the origin in front', () => {
+    expect(
+      richTextToMarkdown(
+        '<p><a data-file-chip="" data-file-name="a.pdf" href="/api/attachments/3">a.pdf</a></p>',
+        'https://board.example',
+      ),
+    ).toBe('[a.pdf](https://board.example/api/attachments/3)');
+  });
+
+  it('leaves a plain-text description as written and drops unsafe markup', () => {
+    expect(richTextToMarkdown('- one\n- **two**\n')).toBe('- one\n- **two**');
+    expect(richTextToMarkdown('<p>ok</p><script>alert(1)</script>')).toBe('ok');
+    expect(richTextToMarkdown(null)).toBe('');
   });
 });

@@ -163,6 +163,7 @@ function GoalDetail({
         <section>
           <h3 className="mb-2 text-sm font-semibold">Plan</h3>
           <GoalPlanPanels
+            goal={goal}
             blocks={blocks}
             tasks={tasks}
             onTaskClick={onEditTask}

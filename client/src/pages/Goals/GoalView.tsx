@@ -82,6 +82,7 @@ export default function GoalView() {
       />
       <main className="mx-auto w-full max-w-5xl flex-1 px-3 py-4">
         <GoalPlanPanels
+          goal={goal}
           blocks={blocks}
           tasks={tasks}
           onTaskClick={setEditing}
