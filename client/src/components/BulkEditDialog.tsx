@@ -132,7 +132,7 @@ export function BulkEditDialog({
       case 'effort':
         return value === null ? 'No effort' : String(value);
       case 'dueDate':
-        return value === null ? 'No due date' : format(new Date(value as string), 'd MMM yyyy');
+        return value === null ? 'No due date' : format(new Date(value), 'd MMM yyyy');
       case 'recurrence':
         return RECURRENCE_LABEL[value as string] ?? String(value);
     }

@@ -11,8 +11,14 @@ import {
   type BoardFilters,
 } from './board-filters';
 
-const stage = (id: number, kind: string, order: number): Stage =>
-  ({ id, name: `S${id}`, order, kind, color: null, createdAt: new Date() }) as Stage;
+const stage = (id: number, kind: string, order: number): Stage => ({
+  id,
+  name: `S${id}`,
+  order,
+  kind,
+  color: null,
+  createdAt: new Date(),
+});
 const stages = [stage(1, 'backlog', 1), stage(2, 'in_progress', 2), stage(3, 'done', 3)];
 
 const task = (overrides: Partial<Task>): Task =>

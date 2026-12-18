@@ -11,26 +11,69 @@ import {
 import { DEFAULT_POLISH_MODEL } from '@shared/description-polish';
 import { logger } from '@shared/logger';
 import { db } from './db';
+import { describeSetting } from './access';
 
 const KEY_MODEL = 'ai.openai_model';
 const KEY_POLISH_MODEL = 'ai.openai_polish_model';
 const KEY_API_KEY = 'ai.openai_api_key';
 const OPENAI_MODELS_URL = 'https://api.openai.com/v1/models';
 
+/** The key derived from DATABASE_URL, used when SETTINGS_SECRET is not set (outside production only). */
+function databaseDerivedKey(): Buffer {
+  const material = `kanban-settings-v1:${process.env.DATABASE_URL ?? ''}`;
+  return createHash('sha256').update(material).digest();
+}
+
 /**
  * The 32-byte key that encrypts secrets at rest. SETTINGS_SECRET when set;
- * otherwise derived from DATABASE_URL, which every deployment already has and
- * which is not stored in the database, so a dump or backup of the database
- * alone does not reveal the key. Changing whichever is in use makes a saved
- * key unreadable; the Admin page then asks for it again.
+ * otherwise (development only: production will not start without it, see
+ * settingsSecretProblem) derived from DATABASE_URL. A key saved under the
+ * derived key before SETTINGS_SECRET was set is still read, and re-saved
+ * under SETTINGS_SECRET the first time it is (readStoredApiKey). Changing
+ * SETTINGS_SECRET itself makes a saved key unreadable; the Admin page then
+ * asks for it again.
  */
 function encryptionKey(): { key: Buffer; source: 'settings-secret' | 'database-derived' } {
   const secret = process.env.SETTINGS_SECRET;
   if (secret && secret.length >= 16) {
     return { key: createHash('sha256').update(secret).digest(), source: 'settings-secret' };
   }
-  const material = `kanban-settings-v1:${process.env.DATABASE_URL ?? ''}`;
-  return { key: createHash('sha256').update(material).digest(), source: 'database-derived' };
+  return { key: databaseDerivedKey(), source: 'database-derived' };
+}
+
+/**
+ * What is wrong with SETTINGS_SECRET for this environment, or null. In
+ * production the secret is required: the derived key's material,
+ * DATABASE_URL, is held by everything that can reach the database.
+ */
+export function settingsSecretProblem(env: NodeJS.ProcessEnv): string | null {
+  if (env.NODE_ENV !== 'production') return null;
+  return describeSetting('SETTINGS_SECRET', env.SETTINGS_SECRET, 16);
+}
+
+/** Throws at startup when production has no usable SETTINGS_SECRET. */
+export function assertSettingsSecret(env: NodeJS.ProcessEnv): void {
+  const problem = settingsSecretProblem(env);
+  if (problem) {
+    throw new Error(
+      `Saved secrets will not be encrypted under a weak key in production: ${problem}.`,
+    );
+  }
+}
+
+/**
+ * Decrypts with the first key that opens the value. `index` says which, so a
+ * value opened only by a fallback key can be re-encrypted under the first.
+ */
+export function decryptWithAny(
+  stored: string,
+  keys: readonly Buffer[],
+): { plain: string; index: number } | null {
+  for (const [index, key] of keys.entries()) {
+    const plain = decryptSecret(stored, key);
+    if (plain !== null) return { plain, index };
+  }
+  return null;
 }
 
 export function encryptSecret(plain: string, key: Buffer): string {
@@ -88,11 +131,29 @@ export async function getAiConfig(): Promise<AiConfig> {
     storedPolish && isPlanningModel(storedPolish) ? storedPolish : DEFAULT_POLISH_MODEL;
   const models = { model, polishModel };
   const stored = await readSetting(KEY_API_KEY);
-  const adminKey = stored ? decryptSecret(stored, encryptionKey().key) : null;
+  const adminKey = stored ? await readStoredApiKey(stored) : null;
   if (adminKey) return { ...models, apiKey: adminKey, keySource: 'admin' };
   const envKey = process.env.OPENAI_API_KEY?.trim();
   if (envKey) return { ...models, apiKey: envKey, keySource: stored ? 'unreadable' : 'env' };
   return { ...models, apiKey: null, keySource: stored ? 'unreadable' : 'none' };
+}
+
+/**
+ * The saved API key in plain text, or null when no key in use opens it. One
+ * saved under the database-derived key before SETTINGS_SECRET was set is
+ * re-saved under SETTINGS_SECRET, so setting the secret costs nothing.
+ */
+async function readStoredApiKey(stored: string): Promise<string | null> {
+  const current = encryptionKey();
+  const keys =
+    current.source === 'settings-secret' ? [current.key, databaseDerivedKey()] : [current.key];
+  const opened = decryptWithAny(stored, keys);
+  if (!opened) return null;
+  if (opened.index > 0) {
+    await writeSetting(KEY_API_KEY, encryptSecret(opened.plain, current.key));
+    logger.info('AI settings: saved API key re-encrypted under SETTINGS_SECRET');
+  }
+  return opened.plain;
 }
 
 /** A key or request the user can fix; the route answers 400 with the message. */

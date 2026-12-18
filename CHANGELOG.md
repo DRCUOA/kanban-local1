@@ -115,6 +115,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - The board's overdue highlight, the card's printed due date and the export's `overdue` list all derive from one helper (`dueDayFor` / `isOverdueOn` in `shared/briefing.ts`) instead of browser-local `isPast`/`isToday`, so board and export cannot disagree. A card's day is now the board's zone rather than the viewer's, so due dates no longer shift when the board is opened from another timezone. (BUG-004)
 
+### Security
+- **The Gmail webhook admits only its own push subscription.** A Google-signed ID token with the right audience is no longer enough: its verified `email` must be `GMAIL_PUBSUB_SERVICE_ACCOUNT` (new, required for the Gmail pipeline), or the webhook answers 401. The mailbox synced is always `GMAIL_MAILBOX`; before, a notification could name any address and the server opened a cursor row and ran a 72-hour recovery sync for it. One that names another address is still synced, with a warning in the log. A missing `GMAIL_PUBSUB_SERVICE_ACCOUNT` is still a 500, and `GMAIL_PUBSUB_SKIP_VERIFY` (development) works without it.
+- **Development listens on 127.0.0.1**, not every interface, and refuses a request whose `Host` is not a loopback name (`server/listen-host.ts`), so neither the local network nor a web page using DNS rebinding reaches a board that, without `CODE_HASH_KEY`, has no access gate. `HOST` overrides the interface; the Host check applies whenever the address bound is a loopback one. Vite's `host: true` and `allowedHosts: true` are gone.
+- **The inbox fails closed on senders** (`inboxSenderRefusal`). In production, while `INBOX_ALLOWED_SENDERS` is empty, a message that names a sender is refused (403) instead of every sender being allowed. A raw email with no From is refused everywhere. Notes and JSON without a sender still go on the inbox token alone.
+- **`SETTINGS_SECRET` is required in production**: the server refuses to start without 16+ characters, as it does without `CODE_HASH_KEY`. An OpenAI key saved under the old `DATABASE_URL`-derived key is still read and re-saved under `SETTINGS_SECRET`, so it does not have to be entered again.
+- Dependencies: `npm audit fix` (among others `dompurify` 3.5.1, `proxy-addr` 2.0.8, `body-parser` 1.20.9), and every `@tiptap/*` package to 3.35.2 so they agree. The dev-only `typescript-eslint` moved to 8.76.0, whose stricter `no-unnecessary-type-assertion` removed 17 assertions from tests, two components and a hook. Left for their own change (breaking upgrades): `drizzle-orm` < 0.45.2 and `zod` < 4.6.6.
+
 ## [1.2.1] - 2026-03-24
 
 ### Added

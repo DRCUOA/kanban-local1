@@ -107,7 +107,7 @@ Any mail client or host can forward to the routed address, which replaces an API
 
 | Variable | Required | Description |
 |---|---|---|
-| `INBOX_ALLOWED_SENDERS` | No | Addresses and domains, separated by commas or spaces (`rich@example.com, @work.test, other.test`), that mail may come from. Empty allows every sender. A message that names no sender at all (a note, JSON without `from`) is allowed on the token alone |
+| `INBOX_ALLOWED_SENDERS` | Production, for mail | Addresses and domains, separated by commas or spaces (`rich@example.com, @work.test, other.test`), that mail may come from. In production, while it is empty, every message that names a sender is refused (403); in development empty allows every sender. A raw email (`message/rfc822`) with no From is always refused. A note or JSON without `from` is allowed on the token alone |
 | `INBOX_EXTRACTION` | No | `plain` or `llm`, as above |
 | `GMAIL_INBOUND_WORKER_DISABLED` | No | Must not be `true`: the same worker processes the inbox's queue |
 | `GMAIL_INBOUND_POLL_MS` | No | How often the worker looks for a queued message (default 15000) |

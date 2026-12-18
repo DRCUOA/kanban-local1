@@ -181,7 +181,7 @@ describe('GoalPlanDialog with work already on the board', () => {
 
   beforeEach(() => {
     tasks = [
-      { ...goal, projectId: null } as Task,
+      { ...goal, projectId: null },
       other(20, 'Get consent'),
       other(21, 'Build the frame', { type: 'building-block', goalTaskId: 30 }),
       other(22, 'Survey'),

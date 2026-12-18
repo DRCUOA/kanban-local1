@@ -8,8 +8,14 @@ import {
   stageIdForLegacyStatus,
 } from './stage-state';
 
-const stage = (id: number, name: string, kind: string, order: number): Stage =>
-  ({ id, name, order, kind, color: null, createdAt: null }) as Stage;
+const stage = (id: number, name: string, kind: string, order: number): Stage => ({
+  id,
+  name,
+  order,
+  kind,
+  color: null,
+  createdAt: null,
+});
 
 // Deliberately out of board order, and with two columns of one kind, so the
 // "first in board order" rules below are actually exercised.

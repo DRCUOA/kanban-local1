@@ -144,9 +144,9 @@ describe('computeTaskUrgency', () => {
     const bucket = (dueDate: Task['dueDate']) =>
       computeTaskUrgency(fakeTask({ dueDate }), NOW).dueBucket;
 
-    expect(bucket(day(2026, 8, 12) as unknown as Task['dueDate'])).toBe(DUE_BUCKET.TOMORROW);
-    expect(bucket(day(2026, 8, 16) as unknown as Task['dueDate'])).toBe(DUE_BUCKET.THIS_WEEK);
-    expect(bucket(day(2026, 9, 22) as unknown as Task['dueDate'])).toBe(DUE_BUCKET.LATER);
+    expect(bucket(day(2026, 8, 12))).toBe(DUE_BUCKET.TOMORROW);
+    expect(bucket(day(2026, 8, 16))).toBe(DUE_BUCKET.THIS_WEEK);
+    expect(bucket(day(2026, 9, 22))).toBe(DUE_BUCKET.LATER);
     expect(bucket(null)).toBe(DUE_BUCKET.NONE);
   });
 

@@ -65,7 +65,10 @@ Set in your app environment:
 
 ```bash
 GMAIL_PUBSUB_AUDIENCE=https://api.example.com/api/webhooks/gmail-pubsub
+GMAIL_PUBSUB_SERVICE_ACCOUNT=kanban-push@your-project.iam.gserviceaccount.com
 ```
+
+`GMAIL_PUBSUB_SERVICE_ACCOUNT` is the email of the service account chosen in step 2. Google signs an ID token for any account that asks, for any audience it names, so the audience alone admits anyone with a Google account: the webhook also refuses a token whose verified `email` is not this account (401). Without the variable the webhook answers 500 to every push.
 
 ---
 
@@ -163,9 +166,10 @@ If watch lapses, re-register with step 8.
 | `GOOGLE_CLIENT_ID` | OAuth client ID |
 | `GOOGLE_CLIENT_SECRET` | OAuth client secret |
 | `GOOGLE_REFRESH_TOKEN` | Refresh token from OAuth |
-| `GMAIL_MAILBOX` | Monitored Gmail address |
+| `GMAIL_MAILBOX` | Monitored Gmail address. The webhook always syncs this mailbox, whatever address a notification names (a different one is logged as a warning) |
 | `GMAIL_LABEL_ID` | Label id from `users.labels.list` |
 | `GMAIL_PUBSUB_AUDIENCE` | Exact webhook URL (OIDC `aud`) |
+| `GMAIL_PUBSUB_SERVICE_ACCOUNT` | Email of the push subscription's service account (OIDC `email`) |
 | `OPENAI_API_KEY` | LLM for task extraction |
 
 Optional: `GMAIL_TRIGGER_RECIPIENT`, `GMAIL_INBOUND_WORKER_DISABLED`, `GMAIL_INBOUND_POLL_MS`, `GMAIL_PUBSUB_SKIP_VERIFY` (dev only — blocked in production).

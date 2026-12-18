@@ -66,8 +66,10 @@ describe('task-sort', () => {
 });
 
 describe('sortTasksByOwner (EPIC-06)', () => {
-  const owned = (id: number, ownerId: number | null, dueDate: string | null = null): Task =>
-    ({ ...task(id, dueDate), ownerId }) as Task;
+  const owned = (id: number, ownerId: number | null, dueDate: string | null = null): Task => ({
+    ...task(id, dueDate),
+    ownerId,
+  });
 
   // The board resolves an id to a name; 'moira' is lower-case on purpose, to
   // show the comparison ignores case rather than sorting by code point.

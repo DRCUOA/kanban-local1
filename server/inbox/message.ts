@@ -141,6 +141,32 @@ export function parseAllowedSenders(raw: string | undefined): string[] {
  * sender, and a message that names no sender at all is allowed on the token
  * alone.
  */
+/**
+ * Why the inbox refuses this message's sender, or null when it takes it. On
+ * top of `senderAllowed`, it fails closed in two places:
+ *  - a raw email (`message/rfc822`) must name its sender: mail always has a
+ *    From, so one without is malformed or crafted. A note or JSON without a
+ *    sender still goes on the token alone (a phone shortcut, a script);
+ *  - in production a message that names a sender needs INBOX_ALLOWED_SENDERS,
+ *    since an empty list would let anyone whose mail reaches the forwarder
+ *    write to the board.
+ */
+export function inboxSenderRefusal(options: {
+  sender: string | null;
+  isMail: boolean;
+  allowed: readonly string[];
+  production: boolean;
+}): string | null {
+  const { sender, isMail, allowed, production } = options;
+  if (sender === null) {
+    return isMail ? 'A mail message must name its sender (From).' : null;
+  }
+  if (allowed.length === 0 && production) {
+    return 'The inbox takes no mail until INBOX_ALLOWED_SENDERS lists who may send it.';
+  }
+  return senderAllowed(sender, allowed) ? null : 'That sender is not allowed to post to the inbox.';
+}
+
 export function senderAllowed(sender: string | null, allowed: readonly string[]): boolean {
   if (allowed.length === 0 || sender === null) return true;
   const address = sender.toLowerCase();
