@@ -1,6 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
-import { verifyPubSubPushJwt } from '../gmail/pubsub-verify';
+import { PushTokenRefused, verifyPubSubPushJwt } from '../gmail/pubsub-verify';
 import { syncAfterPubSubNotification } from '../gmail/history-sync';
 import { logger } from '@shared/logger';
 import { getErrorTraceFields, logGmailInboundTrace } from '../gmail/inbound-trace';
@@ -29,7 +29,24 @@ async function handleGmailPubSub(req: Request, res: Response): Promise<void> {
     if (!audience) {
       throw new Error('GMAIL_PUBSUB_AUDIENCE must be set to the push endpoint URL (OIDC audience)');
     }
-    await verifyPubSubPushJwt(req.get('Authorization'), audience);
+    try {
+      await verifyPubSubPushJwt(
+        req.get('Authorization'),
+        audience,
+        process.env.GMAIL_PUBSUB_SERVICE_ACCOUNT?.trim(),
+      );
+    } catch (e) {
+      // A missing setting is the server's fault: a 500 below, as before.
+      if (!(e instanceof PushTokenRefused)) throw e;
+      logGmailInboundTrace('webhook.unauthorized', {
+        trace_id: traceId,
+        pubsub_message_id: pubsubMessageId,
+        ...getErrorTraceFields(e),
+      });
+      logger.warn('gmail pubsub webhook: push token refused', e);
+      res.status(401).send('unauthorized');
+      return;
+    }
 
     logGmailInboundTrace('webhook.jwt_verified', {
       trace_id: traceId,
@@ -51,15 +68,30 @@ async function handleGmailPubSub(req: Request, res: Response): Promise<void> {
       emailAddress?: string;
       historyId?: string | number;
     };
-    const mailbox = json.emailAddress ?? process.env.GMAIL_MAILBOX;
+    // The mailbox is always the configured one, never the payload's, so a
+    // notification cannot make the server open a cursor for any address it
+    // names. One that names another address is still synced (an alias is
+    // the likeliest cause), and the difference is logged.
+    const mailbox = process.env.GMAIL_MAILBOX?.trim();
+    if (!mailbox) {
+      throw new Error('GMAIL_MAILBOX must be set to the monitored Gmail address');
+    }
+    if (json.emailAddress && json.emailAddress.trim().toLowerCase() !== mailbox.toLowerCase()) {
+      logger.warn(
+        'gmail pubsub webhook: notification names another mailbox; syncing GMAIL_MAILBOX',
+        {
+          pubsub_message_id: pubsubMessageId,
+        },
+      );
+    }
     const historyId = json.historyId != null ? String(json.historyId) : '';
-    if (!mailbox || !historyId) {
+    if (!historyId) {
       logGmailInboundTrace('webhook.invalid_payload', {
         trace_id: traceId,
         pubsub_message_id: pubsubMessageId,
-        mailbox: mailbox ?? null,
+        mailbox,
         notification_history_id: historyId || null,
-        reason: 'missing_mailbox_or_history_id',
+        reason: 'missing_history_id',
       });
       res.status(400).send('invalid notification payload');
       return;

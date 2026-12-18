@@ -50,9 +50,11 @@ npm run dev
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
 | `CODE_HASH_KEY` | **Production** | 32+ random characters. Keys the hash access codes and tokens are stored under. Without it the access gate is off (local development only); production refuses to start |
 | `DEVELOPER_SECRET` | **Production** | 16+ random characters. Opens the developer console at `/console`, where access codes and export tokens are issued and revoked. Production refuses to start without it |
+| `SETTINGS_SECRET` | **Production** | 16+ random characters. Encrypts secrets saved on the Admin page (the OpenAI key). Production refuses to start without it; in development a key derived from `DATABASE_URL` stands in. A key saved under that derived key is re-saved under `SETTINGS_SECRET` the first time it is read |
 | `PORT` | No | Server port (default: `5000`) |
+| `HOST` | No | Interface to listen on. Default `0.0.0.0` in production and `127.0.0.1` in development. While the address is a loopback one, requests must also name a loopback host (against DNS rebinding). `HOST=0.0.0.0` opens development to the network, with no access gate unless `CODE_HASH_KEY` is set |
 | `NODE_ENV` | No | `development` or `production` |
-| `INBOX_ALLOWED_SENDERS` | No | Addresses and domains mail posted to `POST /api/inbox` may come from (`rich@example.com, @work.test`); empty allows every sender. See [INBOX_SETUP.md](INBOX_SETUP.md) |
+| `INBOX_ALLOWED_SENDERS` | **Production, for mail** | Addresses and domains mail posted to `POST /api/inbox` may come from (`rich@example.com, @work.test`). In production, while it is empty, any message that names a sender is refused; in development empty allows every sender. A raw email with no From is always refused. See [INBOX_SETUP.md](INBOX_SETUP.md) |
 | `INBOX_EXTRACTION` | No | `plain` (subject → title, text → description) or `llm` (the OpenAI extraction, needs `OPENAI_API_KEY`) for every inbound message; unset, `llm` when a key is set, else `plain` |
 | `GMAIL_INBOUND_WORKER_DISABLED` | No | Set to `true` in production if you use neither the inbox nor the Gmail pipeline (avoids background polling) |
 | `GMAIL_INBOUND_TRACE` | No | Set to `true` temporarily to emit stage-by-stage inbound trace logs in production |

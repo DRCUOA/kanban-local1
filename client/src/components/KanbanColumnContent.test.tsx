@@ -156,20 +156,19 @@ describe('KanbanColumnContent', () => {
   });
 
   describe('a person’s lane (EPIC-06)', () => {
-    const lane = (overrides: Partial<SubStage>): SubStage =>
-      ({
-        id: 20,
-        stageId: 1,
-        name: 'Lane',
-        tag: 'lane',
-        bgClass: '',
-        daySheetSection: null,
-        ownerId: null,
-        opacity: 20,
-        order: 0,
-        createdAt: new Date(),
-        ...overrides,
-      }) as SubStage;
+    const lane = (overrides: Partial<SubStage>): SubStage => ({
+      id: 20,
+      stageId: 1,
+      name: 'Lane',
+      tag: 'lane',
+      bgClass: '',
+      daySheetSection: null,
+      ownerId: null,
+      opacity: 20,
+      order: 0,
+      createdAt: new Date(),
+      ...overrides,
+    });
 
     it('holds exactly the tasks its owner owns, whatever the tags say', () => {
       const subStages = [

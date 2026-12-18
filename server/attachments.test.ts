@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { IStorage } from './storage';
-import type { Task, TaskAttachment } from '@shared/schema';
+import type { TaskAttachment } from '@shared/schema';
 import { ATTACHMENT_MAX_BYTES, ATTACHMENT_ORPHAN_TTL_MS } from '@shared/attachments';
 import {
   contentDispositionHeader,
@@ -176,7 +176,7 @@ describe('extractInlineAttachments', () => {
     store.getTaskById.mockResolvedValue({
       id: 4,
       description: `<p>${chip('data:image/png;base64,AAAA')}</p>`,
-    } as Task);
+    });
     store.createAttachment.mockResolvedValue(meta({ id: 9, taskId: 4 }));
 
     expect(await extractInlineAttachments(storage)).toBe(1);
@@ -190,7 +190,7 @@ describe('extractInlineAttachments', () => {
   it('leaves a description that needs no change unwritten', async () => {
     const { store, storage } = fakeStore();
     store.getTaskIdsWithInlineAttachments.mockResolvedValue([4]);
-    store.getTaskById.mockResolvedValue({ id: 4, description: chip('/api/attachments/9') } as Task);
+    store.getTaskById.mockResolvedValue({ id: 4, description: chip('/api/attachments/9') });
     store.getAttachmentsMeta.mockResolvedValue([meta({ id: 9, taskId: 4 })]);
 
     expect(await extractInlineAttachments(storage)).toBe(0);

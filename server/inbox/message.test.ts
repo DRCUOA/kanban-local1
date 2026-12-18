@@ -10,6 +10,7 @@ import {
   normalizeMessageId,
   parseAllowedSenders,
   senderAllowed,
+  inboxSenderRefusal,
 } from './message';
 
 const raw = (lines: string[]) => Buffer.from(lines.join('\r\n'), 'utf8');
@@ -155,5 +156,49 @@ describe('the allowed-senders list', () => {
     expect(senderAllowed('anyone@evil.test', [])).toBe(true);
     // No sender at all: the token on the request is the whole story.
     expect(senderAllowed(null, allowed)).toBe(true);
+  });
+});
+
+describe('inboxSenderRefusal', () => {
+  const listed = parseAllowedSenders('rich@example.com');
+
+  it('takes a listed sender and refuses an unlisted one', () => {
+    const base = { isMail: true, allowed: listed, production: true };
+    expect(inboxSenderRefusal({ ...base, sender: 'rich@example.com' })).toBeNull();
+    expect(inboxSenderRefusal({ ...base, sender: 'spam@evil.test' })).toMatch(/not allowed/);
+  });
+
+  it('refuses mail that names no sender, but not a note or JSON', () => {
+    expect(
+      inboxSenderRefusal({ sender: null, isMail: true, allowed: listed, production: false }),
+    ).toMatch(/must name its sender/);
+    expect(
+      inboxSenderRefusal({ sender: null, isMail: false, allowed: listed, production: true }),
+    ).toBeNull();
+  });
+
+  it('in production, refuses any named sender while the list is empty', () => {
+    expect(
+      inboxSenderRefusal({
+        sender: 'rich@example.com',
+        isMail: false,
+        allowed: [],
+        production: true,
+      }),
+    ).toMatch(/INBOX_ALLOWED_SENDERS/);
+    expect(
+      inboxSenderRefusal({ sender: null, isMail: false, allowed: [], production: true }),
+    ).toBeNull();
+  });
+
+  it('outside production, an empty list still lets everyone through', () => {
+    expect(
+      inboxSenderRefusal({
+        sender: 'anyone@evil.test',
+        isMail: true,
+        allowed: [],
+        production: false,
+      }),
+    ).toBeNull();
   });
 });

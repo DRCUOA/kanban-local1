@@ -17,7 +17,8 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: {
-    host: true, // Bind to 0.0.0.0 to allow LAN access (in middleware mode, Express controls the actual port)
+    // Middleware mode: Express owns the socket and the interface it listens on
+    // (server/listen-host.ts), so no host or allowedHosts is set here.
     fs: {
       strict: true,
       deny: ['**/.*'],

@@ -75,7 +75,7 @@ export function EditTaskFormFields({ control, stages, taskId }: EditTaskFormFiel
   const planningShown = planningOpen || planningHasError;
   const planningSummary = [
     TASK_PRIORITY_LABEL[priority! || TASK_PRIORITY.NORMAL],
-    type && TASK_TYPE_LABEL[type as keyof typeof TASK_TYPE_LABEL],
+    type && TASK_TYPE_LABEL[type],
     effort ? `Effort ${effort}` : null,
   ]
     .filter(Boolean)

@@ -10,8 +10,8 @@ import {
   fromText,
   InboxMessageError,
   messageKeyOf,
+  inboxSenderRefusal,
   parseAllowedSenders,
-  senderAllowed,
   type InboxMessage,
 } from './message';
 
@@ -44,7 +44,7 @@ async function messageFrom(req: Request): Promise<InboxMessage> {
  * and acknowledged at once with 202, so a forwarder's timeout never meets the
  * extraction's latency. The access gate opens the route to an inbox token
  * (server/access); INBOX_ALLOWED_SENDERS is a second gate for mail, whose
- * From anyone can forge. A redelivery of the same message (forwarders deliver
+ * From anyone can forge (required in production; see inboxSenderRefusal). A redelivery of the same message (forwarders deliver
  * at least once) answers with the row it already has.
  */
 export function registerInboxRoute(app: Express): void {
@@ -54,9 +54,15 @@ export function registerInboxRoute(app: Express): void {
     express.text({ type: 'text/plain', limit: INBOX_MAX_BYTES }),
     asyncHandler(async (req, res) => {
       const message = await messageFrom(req);
-      if (!senderAllowed(message.sender, parseAllowedSenders(process.env.INBOX_ALLOWED_SENDERS))) {
+      const refusal = inboxSenderRefusal({
+        sender: message.sender,
+        isMail: req.is('message/rfc822') === 'message/rfc822',
+        allowed: parseAllowedSenders(process.env.INBOX_ALLOWED_SENDERS),
+        production: process.env.NODE_ENV === 'production',
+      });
+      if (refusal) {
         logger.warn('inbox: sender refused', { sender: message.sender });
-        throw new AppError(403, 'That sender is not allowed to post to the inbox.');
+        throw new AppError(403, refusal);
       }
       const receipt = await enqueueInboundMessage({
         ...message,

@@ -116,7 +116,7 @@ describe('useZenDoing', () => {
       result.current.zen.markDone();
     });
     const sent = firstSave()[0];
-    const saved = { ...task, ...sent } as Task;
+    const saved = { ...task, ...sent };
     act(() => {
       firstSave()[1].onSuccess?.(saved);
     });

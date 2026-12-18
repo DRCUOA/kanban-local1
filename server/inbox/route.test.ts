@@ -145,4 +145,29 @@ describe('POST /api/inbox', () => {
     const noSender = await request(app).post('/api/inbox').send({ subject: 'From a script' });
     expect(noSender.status).toBe(202);
   });
+
+  it('refuses a raw email with no From header', async () => {
+    const res = await request(app)
+      .post('/api/inbox')
+      .set('Content-Type', 'message/rfc822')
+      .send(RAW_EMAIL.replace(/^From: .*\r\n/, ''));
+    expect(res.status).toBe(403);
+    expect(mockEnqueue).not.toHaveBeenCalled();
+  });
+
+  it('in production, takes no mail until INBOX_ALLOWED_SENDERS is set', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      const mail = await request(app)
+        .post('/api/inbox')
+        .set('Content-Type', 'message/rfc822')
+        .send(RAW_EMAIL);
+      expect(mail.status).toBe(403);
+      expect(mail.body.error).toMatch(/INBOX_ALLOWED_SENDERS/);
+      const note = await request(app).post('/api/inbox').send({ subject: 'From a script' });
+      expect(note.status).toBe(202);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

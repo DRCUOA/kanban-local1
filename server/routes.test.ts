@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access -- test assertions access untyped JSON response bodies */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import request from 'supertest';
 import { AuthenticationError } from 'openai';
 import type { Server } from 'node:http';
@@ -76,10 +76,12 @@ vi.mock('./description-polish', () => mockPolish);
 
 // The goal planner's AI call, stubbed. `prepared` set = the checks pass with
 // it; unset = the real checks run against mockStorage.
-const goalPlanStub = vi.hoisted(() => ({
-  prepared: undefined as unknown,
-  run: vi.fn(),
-}));
+const goalPlanStub = vi.hoisted(
+  (): { prepared: unknown; run: Mock<(...args: unknown[]) => unknown> } => ({
+    prepared: undefined,
+    run: vi.fn(),
+  }),
+);
 vi.mock('./goal-plan', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./goal-plan')>();
   return {
@@ -88,7 +90,7 @@ vi.mock('./goal-plan', async (importOriginal) => {
       goalPlanStub.prepared !== undefined
         ? Promise.resolve(goalPlanStub.prepared)
         : actual.prepareGoalPlan(id),
-    runGoalPlan: (...args: unknown[]) => goalPlanStub.run(...args) as unknown,
+    runGoalPlan: (...args: unknown[]) => goalPlanStub.run(...args),
   };
 });
 

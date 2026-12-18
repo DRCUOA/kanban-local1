@@ -19,7 +19,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
 // Range for its rectangles to scroll the selection into view.
 const noRect = { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 };
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
-Range.prototype.getBoundingClientRect = () => ({ ...noRect, toJSON: () => noRect }) as DOMRect;
+Range.prototype.getBoundingClientRect = () => ({ ...noRect, toJSON: () => noRect });
 
 function renderEditor(value: string, polish = true) {
   const onChange = vi.fn();

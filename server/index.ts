@@ -16,10 +16,17 @@ import { logger } from '@shared/logger';
 import { startInboundEmailWorker } from './jobs/inbound-email-worker';
 import { runMigrations } from './migrate';
 import { extractInlineAttachments, startAttachmentSweeper } from './attachments';
+import { listenHost, loopbackHostOnly } from './listen-host';
+import { assertSettingsSecret } from './settings';
 
 const app = express();
 if (process.env.NODE_ENV === 'production') {
   app.set('trust proxy', 1);
+}
+const listen = listenHost();
+if (listen.loopbackOnly) {
+  // First, before anything reads the request: see server/listen-host.ts.
+  app.use(loopbackHostOnly);
 }
 const httpServer = createServer(app);
 
@@ -85,6 +92,8 @@ app.use((req, res, next) => {
 });
 
 (async () => {
+  // Fails closed, like CODE_HASH_KEY: production does not start without it.
+  assertSettingsSecret(process.env);
   await runMigrations();
   await seedDatabase(storage);
   // Files still embedded in descriptions from before task_attachments move
@@ -109,8 +118,17 @@ app.use((req, res, next) => {
   // this serves both the API and the client.
   // It is the only port that is not firewalled.
   const port = parseInt(process.env.PORT || '5000', 10);
-  httpServer.listen(port, '0.0.0.0', () => {
-    log(`serving on port ${port}`);
+  httpServer.listen(port, listen.host, () => {
+    log(`serving on ${listen.host}:${port}`);
+    if (
+      !listen.loopbackOnly &&
+      process.env.NODE_ENV !== 'production' &&
+      !process.env.CODE_HASH_KEY
+    ) {
+      logger.warn(
+        `HOST=${listen.host} with no CODE_HASH_KEY: anyone who can reach this address can read and change the board.`,
+      );
+    }
     startInboundEmailWorker();
     startAttachmentSweeper(storage);
   });

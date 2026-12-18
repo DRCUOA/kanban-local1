@@ -44,7 +44,7 @@ describe('buildExportBundle', () => {
 
   it('carries every project and names the project ids a scoped export was cut to', () => {
     const bundle = buildExportBundle({
-      tasks: [{ ...task, projectId: 3 } as unknown as Task],
+      tasks: [{ ...task, projectId: 3 }],
       stages: [stage],
       subStages: [subStage],
       projects: [project],

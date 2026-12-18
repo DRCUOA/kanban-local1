@@ -24,7 +24,7 @@ function applySavedFields(form: UseFormReturn<InsertTask>, saved: Partial<Insert
   const unsaved = (Object.keys(current) as (keyof InsertTask)[]).filter(
     (name) => !(name in saved) && !sameValue(current[name], defaults[name]),
   );
-  form.reset({ ...defaults, ...saved } as InsertTask);
+  form.reset({ ...defaults, ...saved });
   for (const name of unsaved) {
     form.setValue(name, current[name], { shouldDirty: true });
   }
